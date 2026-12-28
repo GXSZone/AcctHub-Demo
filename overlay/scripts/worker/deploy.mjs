@@ -71,7 +71,7 @@ for (const name of ["accthub-demo-rc", "accthub-demo"]) {
 	let consecutive = 0;
 	for (let n = 0; n < 30; n++) {
 		const status = await fetch(`${target}/readyz`, {
-			signal: AbortSignal.timeout(6000),
+			signal: AbortSignal.timeout(24000),
 		})
 			.then((r) => r.json())
 			.catch(() => null);

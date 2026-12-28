@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { chromium, expect } from '@playwright/test';
+import { chromium, expect as baseExpect } from '@playwright/test';
 import { products } from './products.ts';
 
 export async function classicBrowser(origin) {
@@ -18,7 +18,19 @@ export async function classicBrowser(origin) {
     });
     const confirmAction = page.locator('dialog[open][aria-labelledby="acct-confirm-title"] button').last();
 
-    page.setDefaultTimeout(18000);
+    const timeout = new URL(origin).hostname === '127.0.0.1' ? 18000 : 45000;
+    page.setDefaultTimeout(timeout);
+    const expect = baseExpect.configure({ timeout });
+    const submitGuest = async () => {
+      const [reservation, payment] = await Promise.all([
+        page.waitForResponse((r) => r.url() === origin + '/api/checkout' && r.request().method() === 'POST'),
+        page.waitForResponse((r) => r.url().endsWith('/payments') && r.request().method() === 'POST'),
+        page.click('[data-guest-submit]'),
+      ]);
+      assert.equal(reservation.status(), 200);
+      assert.equal(payment.status(), 200);
+      await page.waitForURL(/\/orders(?:\?|$)/);
+    };
     // 通过 Worker 本身验证静态资源与深链接，禁止外部字体影响回归。
     await page.route('**/*', (route) =>
       new URL(route.request().url()).origin === origin ? route.continue() : route.abort()
@@ -147,7 +159,7 @@ export async function classicBrowser(origin) {
       if (action === 'refund') {
         for (const method of ['demo_instant', 'wechat_demo', 'stripe_demo']) {
           await page.locator('[data-payment-method="' + method + '"]').click();
-          await page.locator('[data-guest-submit]').click();
+          await submitGuest();
           await expect(modal).toHaveAttribute('data-demo-cashier', method);
           if (method === 'stripe_demo') await expect(modal.locator('input,img')).toHaveCount(0);
           else await expect(modal.locator('img')).toBeVisible();
@@ -165,7 +177,7 @@ export async function classicBrowser(origin) {
           action === 'refund' ? '[data-payment-method="alipay_demo"]' : '[data-payment-method="usdt_demo"]'
         )
         .click();
-      await page.locator('[data-guest-submit]').click();
+      await submitGuest();
       await expect(modal.locator('img')).toBeVisible();
       if (action === 'refund') {
         await expect(modal).toContainText('模拟付款');
