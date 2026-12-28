@@ -19,7 +19,7 @@ import {
   guestAlias,
   guestShop,
   guestProof,
-  guestPurchase,
+  guestCheckout,
   guestQuote,
   guestReceipt,
   guestRoute,
@@ -131,7 +131,7 @@ async function openShop(root: PostgresJsDatabase, input: z.infer<typeof login>, 
           const item = products.find((p) => p.sku === guest.sku);
           const member = accounts.find((a) => a.role === 'member');
           if (!item?.available || !member) throw new Error('缺少游客商品');
-          // 每份凭证只创建一件演示库存，钱包入账以商品原价为限。
+          // 每份凭证只创建一件库存。仅模拟渠道确认后入账。
           await tx.execute(
             sql`update accounts set email=${guestAlias(guest)},password_hash=${proof} where tenant=${tenant} and buyer=${member.buyer}`
           );
@@ -139,14 +139,7 @@ async function openShop(root: PostgresJsDatabase, input: z.infer<typeof login>, 
             sql`insert into offers(tenant,sku,title,price,cost,available) values (${tenant},${item.sku},${item.title},${item.price},200,1)`
           );
           await post(tx, tenant, 'opening', 'inventory', 'equity', 200n);
-          await post(
-            tx,
-            tenant,
-            `receipt:${member.buyer}`,
-            'cash',
-            `wallet:${member.buyer}`,
-            BigInt(item.price)
-          );
+
           await configureAssets(tx, admin, {
             sku: item.sku,
             revision: 0,
@@ -343,7 +336,7 @@ export default {
         if (guest && !guestRoute(request.method, pathname)) return reply({ code: 'FORBIDDEN' }, 403);
         if (guest && actor && pathname === '/api/refunds') {
           const receipt = await guestReceipt(root, actor);
-          return reply(receipt.orders[0]?.state === 'refunded' ? [{status:'returned'}] : []);
+          return reply(receipt.orders[0]?.state === 'refunded' ? [{ status: 'returned' }] : []);
         }
         if (pathname === '/api/guest/receipt')
           return guest && actor
@@ -362,8 +355,8 @@ export default {
           if (!allowed) return reply({ code: 'RATE_LIMITED' }, 429);
         }
         const response =
-          guest && actor && pathname === '/api/orders' && request.method === 'POST'
-            ? reply(await guestPurchase(root, actor, await request.json().catch(() => null)))
+          guest && actor && pathname === '/api/checkout' && request.method === 'POST'
+            ? reply(await guestCheckout(root, actor, await request.json().catch(() => null)))
             : actor && pathname.startsWith('/api/demo/pay/')
               ? await settle(root, actor, pathname.slice('/api/demo/pay/'.length))
               : await createApp(root).fetch(request);

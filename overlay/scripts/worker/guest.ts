@@ -1,10 +1,12 @@
+import { guestDetails } from '../../packages/store/guest-orders.ts';
+import { openCheckout } from '../../packages/store/checkout.ts';
 import { sql } from 'drizzle-orm';
 import type { PostgresJsDatabase as Db } from 'drizzle-orm/postgres-js';
 import { z } from 'zod';
 import { command, coupon } from '../../packages/contracts/store.ts';
 import { platformDatabase, tenantDatabase, withTenant } from '../../packages/database/scope.ts';
 import { allowance, issueSession, type SignedIn } from '../../packages/identity/index.ts';
-import { buy, Conflict } from '../../packages/store/index.ts';
+import { Conflict } from '../../packages/store/index.ts';
 import { products } from './products.ts';
 
 const address = z.string().trim().toLowerCase().max(254).pipe(z.email());
@@ -57,8 +59,8 @@ export async function recoverGuest(root: Db, body: unknown) {
   const { id, slug } = input.data;
   const platform = platformDatabase(root);
   const [row] = await platform.execute<{ tenant: string; buyer: string }>(sql`
-    select p.tenant,p.buyer from purchases p join accounts a using(tenant,buyer)
-    join tenants t using(tenant) where p.id=${id} and a.email=p.sku::text||'@'||${slug}||'.guest.invalid'
+    select p.tenant,p.buyer from checkouts p join accounts a using(tenant,buyer)
+    join tenants t using(tenant) where (p.request_id=${id} or exists(select 1 from purchases o where o.tenant=p.tenant and o.buyer=p.buyer and o.request_id=p.request_id and o.id=${id})) and a.email=p.sku::text||'@'||${slug}||'.guest.invalid'
     and t.slug='g-'||to_char(now() at time zone 'UTC','YYYYMMDD')||'-'||p.tenant::text
     and a.role='member' and not a.suspended and a.password_hash<>'-'`);
   if (!row || !(await allowance(platform, `demo-lookup:${id}`, 5))) return null;
@@ -83,12 +85,10 @@ export async function recoverGuest(root: Db, body: unknown) {
 export function guestReceipt(root: Db, { tenant, buyer, email }: SignedIn) {
   const [sku, domain] = email.split('@');
   return withTenant(tenant, async () => {
-    const orders = await tenantDatabase(root).execute(sql`
-      select id,title,kind,state,price::text as cents,request_id as "requestId"
-      from purchases where tenant=${tenant} and buyer=${buyer} and sku=${sku}`);
+    const details = await guestDetails(tenantDatabase(root), { tenant, buyer });
     return {
-      orders,
-      requestId: orders[0]?.requestId ?? null,
+      ...details,
+      requestId: details.checkout?.requestId ?? null,
       email: 'guest@example.invalid',
       sku,
       slug: domain.split('.')[0],
@@ -97,18 +97,19 @@ export function guestReceipt(root: Db, { tenant, buyer, email }: SignedIn) {
 }
 
 // 店铺内仅有这一笔游客付款。先锁定买家再检查请求号，防止并发产生第二笔付款。
-export async function guestPurchase(root: Db, actor: SignedIn, body: unknown) {
+export async function guestCheckout(root: Db, actor: SignedIn, body: unknown) {
   const input = command.safeParse(body);
-  if (!input.success || input.data.sku !== actor.email.split('@')[0]) throw new Conflict('INVALID');
+  if (!input.success || input.data.promoCents || input.data.sku !== actor.email.split('@')[0])
+    throw new Conflict('INVALID');
   const { tenant, buyer } = actor;
   return withTenant(tenant, () =>
     tenantDatabase(root).transaction(async (tx) => {
       await tx.execute(sql`select buyer from accounts where tenant=${tenant} and buyer=${buyer} for update`);
       const [prior] = await tx.execute(
-        sql`select 1 from purchases where tenant=${tenant} and buyer=${buyer} and request_id<>${input.data.requestId}`
+        sql`select 1 from checkouts where tenant=${tenant} and buyer=${buyer} and request_id<>${input.data.requestId}`
       );
       if (prior) throw new Conflict('REQUEST_CHANGED');
-      return buy(tx, actor, input.data);
+      return openCheckout(tx, actor, input.data);
     })
   );
 }
@@ -124,6 +125,14 @@ export function guestRoute(method: string, path: string) {
   )
     return true;
   if (method === 'POST' && /^\/api\/assets\/[a-f0-9-]{36}\/license$/.test(path)) return true;
-  if (method === 'GET') return /^\/api\/(?:guest\/receipt|orders(?:\/request)?\/[a-f0-9-]{36})$/.test(path);
-  return /^\/api\/orders(?:\/[a-f0-9-]{36}\/(?:claim|refund))?$/.test(path);
+  if (method === 'GET')
+    return /^\/api\/(?:guest\/receipt|checkout(?:\/results|\/intents\/[a-f0-9-]{36})?|orders(?:\/request)?\/[a-f0-9-]{36})$/.test(
+      path
+    );
+  return (
+    method === 'POST' &&
+    /^\/api\/(?:orders\/[a-f0-9-]{36}\/(?:claim|refund)|checkout(?:\/[a-f0-9-]{36}\/(?:payments|cancel))?|demo\/pay\/[a-f0-9-]{36})$/.test(
+      path
+    )
+  );
 }

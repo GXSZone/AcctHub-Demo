@@ -77,9 +77,7 @@ interface DemoCashierModalProps {
   open: boolean;
   amount: number;
   productTitle: string;
-  specName: string;
-  quantity: number;
-  contactEmail: string;
+  expiresAt: string;
   submitting: boolean;
   onCancel: () => void;
   onConfirmPay: () => void;
@@ -90,9 +88,7 @@ export function DemoCashierModal({
   open,
   amount,
   productTitle,
-  specName,
-  quantity,
-  contactEmail,
+  expiresAt,
   submitting,
   onCancel,
   onConfirmPay,
@@ -108,7 +104,8 @@ export function DemoCashierModal({
   const stripe = channel === 'stripe';
   const [state, setState] = useState<'ready' | 'failed' | 'expired' | 'network'>('ready');
   const [attempt, retry] = useState(0);
-  const deadline = useRef(Date.now() + 15 * 60_000);
+  const deadline = useRef(Date.parse(expiresAt));
+  const quantity = 1;
   const confirmPay = useRef(onConfirmPay);
   confirmPay.current = onConfirmPay;
   const busy = submitting || state === 'network';
@@ -211,13 +208,10 @@ export function DemoCashierModal({
           style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-color)' }}
         >
           <div className="text-xs truncate" style={{ color: 'var(--ink-secondary)' }}>
-            {productTitle} · {specName} × {quantity}
+            {productTitle}
           </div>
           <div className="text-2xl font-bold font-mono-num" style={{ color: 'var(--accent)' }}>
             {formatMoneyFixed(amount)}
-          </div>
-          <div className="text-[11px] truncate" style={{ color: 'var(--ink-muted)' }}>
-            {m.demoCashierEmailLabel}：{contactEmail}
           </div>
         </div>
 
@@ -289,7 +283,10 @@ export function DemoCashierModal({
             data-sim={state === 'ready' ? 'pay' : 'retry'}
             onClick={() => {
               if (state !== 'ready') {
-                deadline.current = Date.now() + 15 * 60_000;
+                if (Date.now() >= deadline.current) {
+                  onCancel();
+                  return;
+                }
                 retry((n) => n + 1);
                 setState('ready');
                 return;

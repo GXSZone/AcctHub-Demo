@@ -14,7 +14,7 @@ export async function classicBrowser(origin) {
       void dialog.dismiss();
     });
     page.on('request', (req) => {
-      if (req.url() === origin + '/api/orders' && req.method() === 'POST') guestOrders++;
+      if (req.url().startsWith(origin + '/api/demo/pay/') && req.method() === 'POST') guestOrders++;
     });
     const confirmAction = page.locator('dialog[open][aria-labelledby="acct-confirm-title"] button').last();
 
@@ -153,6 +153,11 @@ export async function classicBrowser(origin) {
           else await expect(modal.locator('img')).toBeVisible();
           await modal.locator('[data-sim="cancel"]').click();
           await expect(modal).toHaveCount(0);
+          await page.click('[data-guest-action="cancel"]');
+          await confirmAction.click();
+          await expect(page.locator('[data-guest-orders]')).toContainText('已取消预留');
+          await page.goto(origin + link);
+          await page.locator('[data-guest-email]').fill('buyer@example.invalid');
         }
       }
       await page
@@ -172,14 +177,24 @@ export async function classicBrowser(origin) {
           await expect(modal.locator('img')).toBeVisible();
         }
       }
+      await modal.locator('[data-sim="cancel"]').click();
+      await expect(modal).toHaveCount(0);
+      await page.reload();
+      await page.click('[data-guest-pay]');
+      await expect(modal).toHaveAttribute(
+        'data-demo-cashier',
+        action === 'refund' ? 'alipay_demo' : 'usdt_demo'
+      );
       assert.equal(guestOrders, before);
       const [paid] = await Promise.all([
-        page.waitForResponse((r) => r.url() === origin + '/api/orders' && r.request().method() === 'POST'),
+        page.waitForResponse(
+          (r) => r.url().startsWith(origin + '/api/demo/pay/') && r.request().method() === 'POST'
+        ),
         modal.locator('[data-sim="pay"]').click(),
       ]);
       assert.equal(guestOrders, before + 1);
       assert.equal(paid.status(), 200);
-      const { id } = await paid.json();
+      assert.equal((await paid.json()).ok, true);
       await page.waitForURL(/\/orders(?:\?|$)/);
       const button = page.locator(`[data-guest-orders] [data-guest-action="${action}"]`).first();
       await expect(button).toBeVisible({ timeout: 18000 });
@@ -192,7 +207,9 @@ export async function classicBrowser(origin) {
       await page.keyboard.press('Escape');
       await expect(confirmAction).toHaveCount(0);
       await expect(button).toBeEnabled();
-      const finish = page.waitForResponse((r) => r.url() === `${origin}/api/orders/${id}/${action}`);
+      const finish = page.waitForResponse(
+        (r) => r.url().startsWith(origin + '/api/orders/') && r.url().endsWith('/' + action)
+      );
       await button.click();
       await confirmAction.click();
       const finished = await finish;
@@ -268,6 +285,7 @@ export async function classicBrowser(origin) {
         assert.equal((await (await quote).json()).price, '3790');
         await expect(page.locator('main')).toContainText('37.90');
       }
+      await page.locator('[data-payment-method="balance"]').click();
       const pay = page.locator('main button[type=submit]').last();
       await expect(pay).toBeEnabled({ timeout: 15000 });
       const pending = page.waitForResponse(
@@ -295,6 +313,27 @@ export async function classicBrowser(origin) {
     assert.equal(overview.counts.total, 2);
     await expect(page.locator('main')).toContainText('¥11.10');
     await shot('account-purchases');
+    await page.goto(origin + '/item/' + plus.sku);
+    await page.click('[data-payment-method="wechat_demo"]');
+    await page.locator('main button[type=submit]').last().click();
+    const memberCashier = page.locator('dialog[open][data-demo-cashier="wechat_demo"]');
+    await expect(memberCashier.locator('img')).toBeVisible();
+    const [memberPayment] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.url().startsWith(origin + '/api/demo/pay/') && r.request().method() === 'POST'
+      ),
+      memberCashier.locator('[data-sim="pay"]').click(),
+    ]);
+    assert.equal(memberPayment.status(), 200);
+    await expect(memberCashier).toHaveCount(0);
+    const [account] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith('/api/finance/overview')),
+      page.goto(origin + '/account'),
+    ]);
+    const updated = await account.json();
+    assert.equal(updated.wallet, overview.wallet);
+    assert.equal(updated.counts.total, overview.counts.total + 1);
+    console.log('会员模拟外部支付仅增加一单，余额未变');
     await visit('/account/affiliate', 'affiliate');
     await visit('/account/tickets', 'tickets');
     await visit('/account/recharge', 'recharge');

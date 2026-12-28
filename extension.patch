@@ -675,7 +675,7 @@ index 15e5130..b5630db 100644
      z.object({
        status: z.string(),
 diff --git a/apps/web/classic/src/api/direct-payment.ts b/apps/web/classic/src/api/direct-payment.ts
-index 8bd5b4c..b9b1040 100644
+index 8bd5b4c..6c0d669 100644
 --- a/apps/web/classic/src/api/direct-payment.ts
 +++ b/apps/web/classic/src/api/direct-payment.ts
 @@ -36,7 +36,7 @@ function method(name: string): Method {
@@ -687,7 +687,25 @@ index 8bd5b4c..b9b1040 100644
    if (selected === 'stripe' && BigInt(command.expectedCents) < 500n) throw new Error('INVALID');
    const held = await api(checkout, token, '/checkout', post(command));
    if (
-@@ -59,14 +59,13 @@ async function payHeld(token: string, held: z.infer<typeof checkout>, selected:
+@@ -45,10 +45,15 @@ export async function startCheckout(token: string, command: BuyCommand, name: st
+     held.sku !== command.sku
+   )
+     throw new Error('CONFLICT');
+-  return payHeld(token, held, selected);
++  return payHeld(token, held, selected, name);
+ }
+ 
+-async function payHeld(token: string, held: z.infer<typeof checkout>, selected: z.infer<typeof channel>) {
++async function payHeld(
++  token: string,
++  held: z.infer<typeof checkout>,
++  selected: z.infer<typeof channel>,
++  demoMethod?: string
++) {
+   const [type, variant] = selected.split('_');
+   const provider = source.parse(type);
+   const network = method(selected);
+@@ -59,14 +64,25 @@ async function payHeld(token: string, held: z.infer<typeof checkout>, selected:
      provider === 'usdt' ? network : variant
    );
    if (request.cents !== held.expectedCents) throw new Error('CONFLICT');
@@ -701,47 +719,78 @@ index 8bd5b4c..b9b1040 100644
 -  );
 +  const receipt: import('./recharge.api').Receipt = __ACCTHUB_SANDBOX__
 +    ? { id: request.requestId, method: network, cents: request.cents, state: 'pending' }
-+    : await recharge({
-+        ...request,
-+        method: network,
-+        channel: variant === 'wxpay' ? 'wxpay' : 'alipay',
-+      },token);
++    : await recharge(
++        {
++          ...request,
++          method: network,
++          channel: variant === 'wxpay' ? 'wxpay' : 'alipay',
++        },
++        token
++      );
++  const key = `accthub.demo.tender.${request.requestId}`;
++  if (__ACCTHUB_SANDBOX__) {
++    try {
++      if (demoMethod) sessionStorage.setItem(key, demoMethod);
++      else demoMethod = sessionStorage.getItem(key) ?? undefined;
++    } catch {
++      // 渠道外观缓存不可用时仍能按原支付单继续付款。
++    }
++  }
    const amount = Number(request.cents) / 100;
    const intent: PaymentIntentInfo = {
      intent_no: request.requestId,
-@@ -84,7 +83,7 @@ async function payHeld(token: string, held: z.infer<typeof checkout>, selected:
+@@ -84,7 +100,13 @@ async function payHeld(token: string, held: z.infer<typeof checkout>, selected:
      contract: receipt.chain?.contract,
      required: receipt.chain?.required,
      status: 'pending',
 -    ...{ receiptId: receipt.id },
-+    ...(__ACCTHUB_SANDBOX__ ? { sandbox_simulated: true } : { receiptId: receipt.id }),
++    ...(__ACCTHUB_SANDBOX__
++      ? {
++          sandbox_simulated: true,
++          demoMethod: demoMethod ?? 'demo_instant',
++          demoTitle: held.title,
++        }
++      : { receiptId: receipt.id }),
    };
    const order: OrderRecord = {
      order_no: held.requestId,
 diff --git a/apps/web/classic/src/api/guest-checkout.ts b/apps/web/classic/src/api/guest-checkout.ts
-index 9ed00ab..d2c2f7e 100644
+index 9ed00ab..9282b0b 100644
 --- a/apps/web/classic/src/api/guest-checkout.ts
 +++ b/apps/web/classic/src/api/guest-checkout.ts
-@@ -1,9 +1,9 @@
- import { z } from 'zod';
--import { type BuyCommand, command } from '../../../../../packages/contracts/store';
-+import { type BuyCommand, command, order } from '../../../../../packages/contracts/store';
- import { api } from '../../../shop';
- import type { PaymentIntentInfo } from '../types';
- import { startCheckout } from './direct-payment';
--import type { CheckoutResult } from './orders.api';
-+import {type CheckoutResult, record } from './orders.api';
- import { shop } from './platform';
+@@ -16,12 +16,22 @@ const receipt = z.object({
+ });
+ export type GuestReceipt = z.infer<typeof receipt> & { payment_intent?: PaymentIntentInfo };
+ const key = 'accthub.guest.receipts.v1';
++function currentReceipts() {
++  const day = new Date().toISOString().slice(0, 10);
++  const stamp = 'accthub.demo.receipts.day';
++  const previous = localStorage.getItem(stamp);
++  if (previous !== day) {
++    if (previous) localStorage.removeItem(key);
++    localStorage.setItem(stamp, day);
++  }
++  return localStorage;
++}
+ // 只在本次页面跳转中传递渠道返回值。刷新后根据结算编号重新向服务端取支付信息。
+ const livePayments = new Map<string, PaymentIntentInfo>();
  
- const credential = z.union([z.uuid(), z.string().regex(/^[a-f0-9]{64}$/)]);
-@@ -57,6 +57,7 @@ export function saveGuestReceipt(input: GuestReceipt): void {
- }
- 
- export function guestPayment(token: string, command: BuyCommand, method: string): Promise<CheckoutResult> {
-+  if (__ACCTHUB_SANDBOX__) return api(order,token,'/orders',{method:'POST',body:JSON.stringify(command)}).then(row=>({order:record(row)}));
-   return startCheckout(token, command, method);
- }
- 
+ export function guestReceipts(): GuestReceipt[] {
+   try {
+-    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
++    const saved: unknown = JSON.parse(currentReceipts().getItem(key) ?? '[]');
+     if (!Array.isArray(saved)) return [];
+     return saved.slice(0, 30).flatMap((row: unknown) => {
+       const entry = receipt.safeParse(row);
+@@ -45,7 +55,7 @@ export function saveGuestReceipt(input: GuestReceipt): void {
+       .map((row) => receipt.parse(row)),
+   ].slice(0, 30);
+   try {
+-    localStorage.setItem(key, JSON.stringify(rows));
++    currentReceipts().setItem(key, JSON.stringify(rows));
+     if (guestReceipts().every((row) => row.token !== entry.token)) throw new Error('STORAGE');
+   } catch {
+     throw new Error('STORAGE');
 diff --git a/apps/web/classic/src/api/http.ts b/apps/web/classic/src/api/http.ts
 index 65a330d..cbbe21d 100644
 --- a/apps/web/classic/src/api/http.ts
@@ -891,28 +940,26 @@ index fb407c9..a512fff 100644
      const info = await call(oidc, 'oidc', payload.oidc, token);
      return { callback_base_url: info.origin, providers: [], oidc: info };
 diff --git a/apps/web/classic/src/api/orders.api.ts b/apps/web/classic/src/api/orders.api.ts
-index c4ab0da..e25f05b 100644
+index c4ab0da..125f09b 100644
 --- a/apps/web/classic/src/api/orders.api.ts
 +++ b/apps/web/classic/src/api/orders.api.ts
-@@ -141,7 +141,8 @@ export const ordersApi = {
+@@ -141,7 +141,6 @@ export const ordersApi = {
          },
          payload.payment_method
        );
 -
-+      if (__ACCTHUB_SANDBOX__)
-+        await ordersApi.simulateSandboxPay?.(pending.payment_intent.intent_no);
        return pending;
      }
      const result = await api(order, session(), '/orders', {
-@@ -196,4 +197,14 @@ export const ordersApi = {
+@@ -196,4 +195,14 @@ export const ordersApi = {
      const { intent } = await inspectPayment(token, intentNo, receiptId);
      return { ok: true, status: intent.status, paid_at: intent.paid_at ?? null };
    },
 +
 +  ...(__ACCTHUB_SANDBOX__
 +    ? {
-+        simulateSandboxPay: (intentNo: string) =>
-+          api(z.object({ ok: z.literal(true) }), session(), `/demo/pay/${z.uuid().parse(intentNo)}`, {
++        simulateSandboxPay: (intentNo: string, token = session()) =>
++          api(z.object({ ok: z.literal(true) }), token, `/demo/pay/${z.uuid().parse(intentNo)}`, {
 +            method: 'POST',
 +            body: '{}',
 +          }),
@@ -1472,10 +1519,11 @@ index 127f397..c95b53d 100644
          last_sync_status: last ? (last.succeeded ? 'success' : 'failed') : null,
          last_sync_message: null,
 diff --git a/apps/web/classic/src/components/AsyncCashierModal.tsx b/apps/web/classic/src/components/AsyncCashierModal.tsx
-index b1ea705..479d54c 100644
+index b1ea705..f5d87e6 100644
 --- a/apps/web/classic/src/components/AsyncCashierModal.tsx
 +++ b/apps/web/classic/src/components/AsyncCashierModal.tsx
-@@ -1,5 +1,15 @@
+@@ -1,5 +1,16 @@
++import { DemoCashierModal } from './DemoCashierModal';
  import { useMutation } from '@tanstack/react-query';
 -import { Check, CheckCircle2, Clock, Copy, ExternalLink, Loader2, RefreshCw, X } from 'lucide-react';
 +import {
@@ -1492,7 +1540,7 @@ index b1ea705..479d54c 100644
  import { useEffect, useRef, useState } from 'react';
  import { chainProof } from '../api/recharge.api';
  import { fmt, useI18n } from '../i18n';
-@@ -11,7 +21,7 @@ import {
+@@ -11,7 +22,7 @@ import {
    isSafeNavigateUrl,
    openDialogModal,
  } from '../lib/uiHelpers';
@@ -1501,7 +1549,7 @@ index b1ea705..479d54c 100644
  import {
    hasTerminalOrderFailure,
    isOrderAwaitingDelivery,
-@@ -80,7 +90,7 @@ export function resolveMatchedCashierQueryData<
+@@ -80,7 +91,7 @@ export function resolveMatchedCashierQueryData<
  }
  
  /**
@@ -1510,15 +1558,15 @@ index b1ea705..479d54c 100644
   */
  export function AsyncCashierModal({
    guestToken,
-@@ -97,6 +107,7 @@ export function AsyncCashierModal({
+@@ -97,6 +108,7 @@ export function AsyncCashierModal({
    const closingRef = useRef(false);
    const query = usePaymentIntentQuery(intent, guestToken);
    const checkPaymentMutation = useCheckPaymentIntentMutation(guestToken);
-+  const simulateSandboxMutation = useSimulateSandboxPayMutation();
++  const simulateSandboxMutation = useSimulateSandboxPayMutation(guestToken);
    const matchedQueryData = resolveMatchedCashierQueryData(intent, query.data);
    const { locale } = useI18n();
    const words = {
-@@ -126,11 +137,14 @@ export function AsyncCashierModal({
+@@ -126,11 +138,14 @@ export function AsyncCashierModal({
    const notifiedIntent = useRef<string | null>(null);
    const [qrDataUrl, setQrDataUrl] = useState<string>('');
    const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -1535,7 +1583,7 @@ index b1ea705..479d54c 100644
    const shouldRetireRef = useRef(false);
    shouldRetireRef.current = shouldRetireCheckoutProofOnCashierClose(liveIntent, matchedQueryData?.order);
  
-@@ -177,6 +191,7 @@ export function AsyncCashierModal({
+@@ -177,6 +192,7 @@ export function AsyncCashierModal({
      closingRef.current = false;
      setActiveAction(null);
      checkResetRef.current();
@@ -1543,7 +1591,7 @@ index b1ea705..479d54c 100644
      if (copyTimerRef.current !== null) {
        window.clearTimeout(copyTimerRef.current);
        copyTimerRef.current = null;
-@@ -222,6 +237,7 @@ export function AsyncCashierModal({
+@@ -222,6 +238,7 @@ export function AsyncCashierModal({
      actionBusyRef.current = false;
      setActiveAction(null);
      checkResetRef.current();
@@ -1551,7 +1599,7 @@ index b1ea705..479d54c 100644
      const closeIntentNo = latestIntentNoRef.current;
      const closeSeq = actionSeqRef.current;
      const retireOnClose = shouldRetireRef.current;
-@@ -305,6 +321,30 @@ export function AsyncCashierModal({
+@@ -305,6 +322,50 @@ export function AsyncCashierModal({
      }
    };
  
@@ -1579,10 +1627,30 @@ index b1ea705..479d54c 100644
 +      }
 +    : undefined;
 +
++  if (
++    liveIntent.biz_type === 'order' &&
++    liveIntent.sandbox_simulated &&
++    liveIntent.status === 'pending' &&
++    handleSimulatePay
++  ) {
++    return (
++      <DemoCashierModal
++        key={liveIntent.intent_no}
++        open
++        method={liveIntent.demoMethod ?? 'demo_instant'}
++        productTitle={liveIntent.demoTitle ?? liveIntent.biz_ref ?? liveIntent.intent_no}
++        amount={liveIntent.amount_cny}
++        expiresAt={liveIntent.expires_at}
++        submitting={simulating}
++        onCancel={onClose}
++        onConfirmPay={handleSimulatePay}
++      />
++    );
++  }
    return (
      <dialog
        ref={dialogRef}
-@@ -560,6 +600,23 @@ export function AsyncCashierModal({
+@@ -560,6 +621,23 @@ export function AsyncCashierModal({
                  )}
                  {m.cshCheckBtn}
                </button>
@@ -1693,6 +1761,56 @@ index 3ba5eda..b711a0b 100644
          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
            {mode === 'register' && (
              <div>
+diff --git a/apps/web/classic/src/components/GuestPolicyCard.tsx b/apps/web/classic/src/components/GuestPolicyCard.tsx
+index 51e3412..3ab60da 100644
+--- a/apps/web/classic/src/components/GuestPolicyCard.tsx
++++ b/apps/web/classic/src/components/GuestPolicyCard.tsx
+@@ -1,3 +1,4 @@
++import { useI18n } from '../i18n';
+ import { useMutation, useQuery } from '@tanstack/react-query';
+ import { branchSession, currentBranch } from '../api/branch';
+ import { getGuestPolicy, updateGuestPolicy } from '../api/guest-policy';
+@@ -8,6 +9,14 @@ import { useAdminProductEditorI18n } from '../i18n/namespaces/admin-product-edit
+ 
+ export function GuestPolicyCard({ branch = false }: { branch?: boolean }) {
+   const t = useAdminProductEditorI18n();
++  const { locale } = useI18n();
++  const note = {
++    'zh-CN': '演示店铺设置仅供查看',
++    'zh-TW': '示範商店設定僅供檢視',
++    en: 'Demo store settings are read-only.',
++    ja: 'デモ店舗の設定は閲覧専用です。',
++    ko: '데모 상점 설정은 읽기 전용입니다.',
++  };
+   const scope = usePrivateSessionScope();
+   const active = branch ? currentBranch()?.id : 'main';
+   const token = branch ? branchSession : session;
+@@ -30,7 +39,7 @@ export function GuestPolicyCard({ branch = false }: { branch?: boolean }) {
+     <section className="paper-card rounded-2xl p-6 space-y-3">
+       <h3 className="font-editorial text-lg font-semibold">{t.peGuestPolicy}</h3>
+       <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-secondary)' }}>
+-        {data?.restricted ? t.peGuestRestricted : t.peGuestDescription}
++        {note[locale]}
+       </p>
+       {query.isError ? (
+         <button
+@@ -43,11 +52,14 @@ export function GuestPolicyCard({ branch = false }: { branch?: boolean }) {
+       ) : data ? (
+         <div className="flex flex-wrap gap-x-6 gap-y-3">
+           {(['enabled', 'allowBranches'] as const).map((key) => (
+-            <label key={key} className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
++            <label
++              key={key}
++              className="inline-flex items-center gap-2 text-xs font-medium cursor-not-allowed"
++            >
+               <input
+                 type="checkbox"
+                 checked={data[key] && !data.restricted}
+-                disabled={data.restricted || query.isFetching || update.isPending}
++                disabled
+                 onChange={(e) =>
+                   update.mutate({
+                     version: data.version,
 diff --git a/apps/web/classic/src/features/account/AccountRechargeTab.tsx b/apps/web/classic/src/features/account/AccountRechargeTab.tsx
 index 2b6bc14..40c17ae 100644
 --- a/apps/web/classic/src/features/account/AccountRechargeTab.tsx
@@ -2914,96 +3032,6 @@ index 11924e4..0cc9857 100644
    const rawProviders: OAuthProvider[] = (available.data?.providers ?? providers)
      .filter((p) => p.enabled)
      .map((p) => p.provider);
-diff --git a/apps/web/classic/src/features/storefront/ProductCheckoutForm.tsx b/apps/web/classic/src/features/storefront/ProductCheckoutForm.tsx
-index f9cfabe..5d4c021 100644
---- a/apps/web/classic/src/features/storefront/ProductCheckoutForm.tsx
-+++ b/apps/web/classic/src/features/storefront/ProductCheckoutForm.tsx
-@@ -3,7 +3,7 @@
-  */
- 
- import { Minus, Plus } from 'lucide-react';
--import { lazy, Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
-+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
- import type { PublicGroupBuySessionDto } from '../../../shared/contracts/commerce.contract';
- import { resolveLocalizedField } from '../../../shared/domain/i18n';
- import { discountDisplay, formatYuanPrice } from '../../../shared/domain/money';
-@@ -39,6 +39,9 @@ const LazyCardSelectionPicker = lazy(() =>
- const LazyTurnstileWidget = lazy(() =>
-   import('../../components/TurnstileWidget').then((m) => ({ default: m.TurnstileWidget }))
- );
-+const LazyDemoCashierModal = __ACCTHUB_SANDBOX__
-+  ? lazy(() => import('../../components/DemoCashierModal').then((m) => ({ default: m.DemoCashierModal })))
-+  : null;
- 
- interface ProductCheckoutFormProps {
-   product: Product;
-@@ -87,6 +90,8 @@ export function ProductCheckoutForm({
-     onDelivered,
-     onRequirePayment,
-   });
-+  const purchaseForm = useRef<HTMLFormElement>(null);
-+  const [demoCashierOpen, setDemoCashierOpen] = useState(false);
-   const productRequiresLogin = !user && (Boolean(product.require_login) || c.groupBuyMode !== 'regular');
-   const guestRequiresLogin = productRequiresLogin;
-   const guestText = guestMessages(locale);
-@@ -171,13 +176,23 @@ export function ProductCheckoutForm({
-       onOpenAuth();
-       return;
-     }
--
--    void c.handleCheckout(e);
-+    if (
-+      __ACCTHUB_SANDBOX__ &&
-+      c.paymentMethod !== 'balance' &&
-+      c.totalAmount > 0 &&
-+      c.activeSpecStock >= c.quantity
-+    ) {
-+      e.preventDefault();
-+      setDemoCashierOpen(true);
-+      return;
-+    }
-+    e.preventDefault();
-+    void c.handleCheckout(e.currentTarget);
-   };
- 
-   return (
-     <aside className="lg:col-span-5 xl:col-span-4 lg:sticky lg:top-20">
--      <form onSubmit={handleFormSubmit} className="paper-card rounded-2xl p-6 space-y-5">
-+      <form ref={purchaseForm} onSubmit={handleFormSubmit} className="paper-card rounded-2xl p-6 space-y-5">
-         <div
-           className="flex items-end justify-between gap-2 pb-4 border-b"
-           style={{ borderColor: 'var(--border-color)' }}
-@@ -509,6 +524,30 @@ export function ProductCheckoutForm({
-           </Suspense>
-         )}
-       </form>
-+      {LazyDemoCashierModal && demoCashierOpen && (
-+        <Suspense fallback={null}>
-+          <LazyDemoCashierModal
-+            open={demoCashierOpen}
-+            method={c.paymentMethod}
-+            amount={c.totalAmount}
-+            productTitle={product.title}
-+            specName={c.activeSpec?.name || ''}
-+            quantity={c.quantity}
-+            contactEmail={c.contactEmail}
-+            submitting={c.submitting}
-+            onCancel={() => {
-+              if (!c.submitting) setDemoCashierOpen(false);
-+            }}
-+            onConfirmPay={() => {
-+              if (c.submitting) return;
-+              if (!purchaseForm.current) return;
-+              void c.handleCheckout(purchaseForm.current).then((outcome) => {
-+                if (outcome !== 'busy') setDemoCashierOpen(false);
-+              });
-+            }}
-+          />
-+        </Suspense>
-+      )}
-     </aside>
-   );
- }
 diff --git a/apps/web/classic/src/features/storefront/ProductPaymentSection.tsx b/apps/web/classic/src/features/storefront/ProductPaymentSection.tsx
 index 6bda8e2..243dc2c 100644
 --- a/apps/web/classic/src/features/storefront/ProductPaymentSection.tsx
@@ -3031,45 +3059,6 @@ index 2621bc5..8ddc609 100644
    const paymentFeeAmount = computePaymentFee(totalAmount, paymentFeeRatePct);
    const payableWithFee = roundCurrency(totalAmount + paymentFeeAmount);
    const balanceInsufficient =
-diff --git a/apps/web/classic/src/features/storefront/useProductCheckout.ts b/apps/web/classic/src/features/storefront/useProductCheckout.ts
-index b5898fc..360e50d 100644
---- a/apps/web/classic/src/features/storefront/useProductCheckout.ts
-+++ b/apps/web/classic/src/features/storefront/useProductCheckout.ts
-@@ -81,7 +81,7 @@ export function useProductCheckout({
-   const contactEmailRef = useRef(contactEmail);
-   contactEmailRef.current = contactEmail;
-   const [queryPassword, setQueryPassword] = useState('');
--  const [paymentMethod, setPaymentMethod] = useState<string>('');
-+  const [paymentMethod, setPaymentMethod] = useState<string>(__ACCTHUB_SANDBOX__ && user ? 'balance' : '');
-   const [usePromoBalance, setUsePromoBalance] = useState(false);
-   const [customInputs, setCustomInputs] = useState<Record<string, string>>({});
-   const [submitting, setSubmitting] = useState(false);
-@@ -340,7 +340,9 @@ export function useProductCheckout({
-       return;
-     }
-     const preferred =
--      pricing.availablePayments.find((p) => p.id !== 'balance' && true) ||
-+      pricing.availablePayments.find(
-+        (p) => p.id !== 'balance' && (!__ACCTHUB_SANDBOX__ || p.id !== 'demo_instant')
-+      ) ||
-       pricing.availablePayments.find((p) => p.id !== 'balance') ||
-       pricing.availablePayments[0];
-     if (!hasResolvedInitialPaymentRef.current) {
-@@ -438,11 +440,11 @@ export function useProductCheckout({
-     }
-   };
- 
--  const handleCheckout = async (e: React.FormEvent<HTMLFormElement>): Promise<'busy' | 'settled'> => {
--    e.preventDefault();
-+  const handleCheckout = async (element: HTMLFormElement): Promise<'busy' | 'settled'> => {
-+
-     if (checkoutBusy.current) return 'busy';
-     const existingProof = getProof();
--    const form = needsForm ? captureAnswers(e.currentTarget, purchaseFields.data) : undefined;
-+    const form = needsForm ? captureAnswers(element, purchaseFields.data) : undefined;
-     if (form === null) {
-       setSubmitError(guestText.invalid);
-       return 'settled';
 diff --git a/apps/web/classic/src/i18n/namespaces/admin-core/en.ts b/apps/web/classic/src/i18n/namespaces/admin-core/en.ts
 index bf14f5d..a4a252a 100644
 --- a/apps/web/classic/src/i18n/namespaces/admin-core/en.ts
@@ -3950,7 +3939,7 @@ index f2607a7..3ec9f6f 100644
          const { bindings } = await oauthApi.listMyBindings();
          if (cancelled) return;
 diff --git a/apps/web/classic/src/queries/orders.queries.ts b/apps/web/classic/src/queries/orders.queries.ts
-index baa47dd..e5d1f20 100644
+index baa47dd..5d624d4 100644
 --- a/apps/web/classic/src/queries/orders.queries.ts
 +++ b/apps/web/classic/src/queries/orders.queries.ts
 @@ -63,3 +63,20 @@ export function useCheckPaymentIntentMutation(guestToken?: string) {
@@ -3958,14 +3947,14 @@ index baa47dd..e5d1f20 100644
    });
  }
 +
-+export function useSimulateSandboxPayMutation() {
++export function useSimulateSandboxPayMutation(token?: string) {
 +  const qc = useQueryClient();
 +  return useMutation({
 +    mutationFn: (intentNo: string) => {
 +      if (!ordersApi.simulateSandboxPay) {
 +        return Promise.reject(new Error('UNAVAILABLE'));
 +      }
-+      return ordersApi.simulateSandboxPay(intentNo);
++      return ordersApi.simulateSandboxPay(intentNo, token);
 +    },
 +    onSuccess: () => {
 +      void qc.invalidateQueries({ queryKey: ['payment'] });
@@ -3975,14 +3964,16 @@ index baa47dd..e5d1f20 100644
 +  });
 +}
 diff --git a/apps/web/classic/src/types/order.ts b/apps/web/classic/src/types/order.ts
-index e38f64a..42b7074 100644
+index e38f64a..ddaa7a0 100644
 --- a/apps/web/classic/src/types/order.ts
 +++ b/apps/web/classic/src/types/order.ts
-@@ -69,6 +69,7 @@ export interface PaymentIntentInfo {
+@@ -69,6 +69,9 @@ export interface PaymentIntentInfo {
    fulfill_status?: 'pending' | 'processing' | 'done' | 'failed' | 'none';
    expires_at: string;
    paid_at?: string | null;
 +  sandbox_simulated?: boolean;
++  demoMethod?: string;
++  demoTitle?: string;
    view_token?: string;
  }
  

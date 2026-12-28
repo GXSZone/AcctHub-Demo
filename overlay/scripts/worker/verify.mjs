@@ -140,9 +140,27 @@ export async function verify(origin, revision) {
   const purchase = { ...cmd, coupon: 'BETA2', expectedCents: quote.price, requestId: randomUUID() };
   await call('/api/demo/cashier', null, guest, 403);
   assert.equal((await call('/api/guest/receipt', null, guest)).orders.length, 0);
-  const order = await call('/api/orders', purchase, guest);
-  assert.equal((await call('/api/orders', purchase, guest)).id, order.id);
-  await call('/api/orders', { ...purchase, requestId: randomUUID() }, guest, 409);
+  async function complete(input, token) {
+    await call('/api/orders', input, token, 403);
+    const reservation = await call('/api/checkout', input, token);
+    assert.equal(reservation.requestId, input.requestId);
+    assert.equal((await call('/api/checkout', input, token)).requestId, input.requestId);
+    await call('/api/checkout', { ...input, requestId: randomUUID() }, token, 409);
+    const intent = await call(
+      `/api/checkout/${input.requestId}/payments`,
+      { provider: 'alipay', cents: input.expectedCents },
+      token
+    );
+    const before = await call('/api/guest/receipt', null, token);
+    assert.equal(before.orders.length, 0);
+    assert.equal(before.checkout.state, 'pending');
+    for (let i = 0; i < 2; i++) await call(`/api/demo/pay/${intent.requestId}`, {}, token);
+    const result = await call('/api/guest/receipt', null, token);
+    assert.equal(result.checkout.state, 'paid');
+    assert.equal(result.orders.length, 1);
+    return result.orders[0];
+  }
+  const order = await complete(purchase, guest);
   await call(`/api/orders/${id}`, null, guest, 404);
   const lookup = { slug: 'main', email: visitor.email, id: order.id, password: visitor.password };
   await call('/api/guest/recover', { ...lookup, password: randomUUID() }, null, 401);
@@ -176,7 +194,7 @@ export async function verify(origin, revision) {
     secret: randomUUID(),
   });
   await call(`/api/orders/${order.id}`, null, other, 404);
-  const another = await call('/api/orders', cmd, other);
+  const another = await complete(cmd, other);
   await call(`/api/orders/${another.id}/refund`, {}, other);
   assert.equal((await call('/api/guest/receipt', null, other)).orders[0].state, 'refunded');
   console.log('游客免登录购买、优惠、查单、交付、售后与退款通过');
