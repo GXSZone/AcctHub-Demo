@@ -29,7 +29,7 @@ pnpm test
 
 确认两个 Worker 均已配置独立体验库绑定 DEMO_DATABASE_URL，且使用同一 Cloudflare 账户。部署沿用现有绑定，不取回或写入数据库凭据。在本机完成 Wrangler 与 GitHub CLI 登录，确认构建对应的公开主分支 CI 已通过后执行 `pnpm run publish`。先在预览站验证版本和交易流程，成功后更新公开站。单独修改私有扩展时也需要重新装配、构建并验证。
 
-私有仓库默认推送只验证。若要启用自动发布，请在 Actions 配置 CLOUDFLARE_ACCOUNT_ID、CLOUDFLARE_API_TOKEN 两个机密和变量 AUTO_DEPLOY=true。启用后可手动运行，推送到私有主分支也会触发。每六小时检查一次公开主分支，已部署同一源码版本时跳过。启用前核对私有 Actions 免费额度。
+推送到私有主分支只执行验证，不发布，也不定时跟随公开仓库部署。开发期间在本地逐项验证、提交，全部通过后统一推送并核对 CI，最后用本机 Wrangler 发布一次。如使用 Actions 发布，需配置 CLOUDFLARE_ACCOUNT_ID 和 CLOUDFLARE_API_TOKEN，在主分支手动运行工作流并勾选发布，默认不勾选。运行前核对私有 Actions 免费额度。
 
 ## 游客体验
 
