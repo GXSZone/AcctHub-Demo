@@ -2,11 +2,11 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { startDemo } from './demo-checkout.ts';
-import { temporaryDatabase, waitForMemory } from './temporary-postgres.ts';
+import { temporaryDatabase, waitForMemory } from './worker/database.ts';
 
 if (process.env.NODE_ENV === 'production') throw new Error('生产环境禁止运行本地收银台');
 const runtime = randomBytes(32).toString('hex');
-const { password, port, close } = await temporaryDatabase(true);
+const { password, port, close } = await temporaryDatabase();
 try {
   execFileSync(process.execPath, ['scripts/pg-migrate.mjs'], {
     stdio: 'inherit',

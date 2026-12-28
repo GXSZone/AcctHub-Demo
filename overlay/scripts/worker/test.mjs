@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { unstable_dev } from 'wrangler';
-import { temporaryDatabase, waitForMemory } from '../temporary-postgres.ts';
+import { temporaryDatabase, waitForMemory } from './database.ts';
 import { classicBrowser } from './classic-browser.mjs';
 import { actorFor, database } from './index.ts';
 import { verify } from './verify.mjs';
@@ -28,7 +28,7 @@ assert.equal(actorFor(seed, '2026-12-27'), actorFor(seed, '2026-12-27'));
 assert.notEqual(actorFor(seed, '2026-12-27'), actorFor(seed, '2026-12-28'));
 assert.throws(() => database('postgres://postgres:invalid@127.0.0.1/accthub_demo'));
 assert.throws(() => database('postgres://accthub_runtime:invalid@127.0.0.1/accthub'));
-const { port, password, close } = await temporaryDatabase(true);
+const { port, password, close } = await temporaryDatabase();
 let worker;
 try {
   const runtime = randomBytes(32).toString('hex');

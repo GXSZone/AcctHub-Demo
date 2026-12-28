@@ -7,14 +7,22 @@ import { z } from 'zod';
 import { createApp } from '../../apps/api/app.ts';
 import { configure as configureAssets } from '../../packages/assets/index.ts';
 import { createBundle } from '../../packages/bundles/index.ts';
-import { platformDatabase, tenantDatabase, withTenant } from '../../packages/database/scope.ts';
+import {
+  bindAgentTenant,
+  platformDatabase,
+  tenantDatabase,
+  withTenant,
+} from '../../packages/database/scope.ts';
 import { createGroup } from '../../packages/group/index.ts';
 import { issueSession, type SignedIn, session } from '../../packages/identity/index.ts';
 import { processNext } from '../../packages/jobs/timeline.ts';
 import { post } from '../../packages/ledger/index.ts';
 import { configure } from '../../packages/pricing/index.ts';
 import { Conflict } from '../../packages/store/index.ts';
-import { receive } from '../../packages/store/tenders.ts';
+import { openCheckout } from '../../packages/store/checkout.ts';
+import { authorizeSupply } from '../../packages/store/consignment.ts';
+import { approve, configureLimit } from '../../packages/store/fulfillment.ts';
+import { preparePayment, receive } from '../../packages/store/tenders.ts';
 import {
   type Guest,
   guestAlias,
@@ -242,6 +250,18 @@ async function reserveDemoAttempt(root: PostgresJsDatabase, tenant: string) {
   );
 }
 
+async function payReceipt(tx: PostgresJsDatabase, tenant: string, buyer: string, id: string, cents: string) {
+  // 仅演示库创建一笔完整的模拟渠道收据，金额以本人预留单为准。
+  const [row] = await tx.execute<{
+    id: string;
+    tenant: string;
+    buyer: string;
+    request_id: string;
+    cents: string;
+  }>(sql`insert into alipay_topups(tenant,buyer,request_id,merchant,app_id,seller_id,cents,state,trade_no,paid_at)
+ values(${tenant},${buyer},${id},${tenant},'sandbox',${tenant},${cents},'paid',${id},clock_timestamp()) returning id,tenant,buyer,request_id,cents::text`);
+  await receive(tx, 'alipay', row);
+}
 async function settle(root: PostgresJsDatabase, { tenant, buyer }: SignedIn, id: string) {
   if (!z.uuid().safeParse(id).success) return reply({ code: 'INVALID' }, 400);
   return withTenant(tenant, () =>
@@ -255,16 +275,7 @@ async function settle(root: PostgresJsDatabase, { tenant, buyer }: SignedIn, id:
       if (!payment) return reply({ code: 'NOT_FOUND' }, 404);
       // 重放只确认原收据。过期、取消及库存变化交给共享收款事务裁决。
       if (payment.state !== 'pending') return reply({ ok: true });
-      // 仅演示库创建一笔完整的模拟渠道收据，金额以本人预留单为准。
-      const [row] = await tx.execute<{
-        id: string;
-        tenant: string;
-        buyer: string;
-        request_id: string;
-        cents: string;
-      }>(sql`insert into alipay_topups(tenant,buyer,request_id,merchant,app_id,seller_id,cents,state,trade_no,paid_at)
- values(${tenant},${buyer},${id},${tenant},'sandbox',${tenant},${payment.cents},'paid',${id},clock_timestamp()) returning id,tenant,buyer,request_id,cents::text`);
-      await receive(tx, 'alipay', row);
+      await payReceipt(tx, tenant, buyer, id, payment.cents);
       return reply({ ok: true });
     })
   );
@@ -297,7 +308,84 @@ async function processRefund(root: PostgresJsDatabase, { tenant, buyer }: Signed
     }
   });
 }
+// 体验站按代理建立独立分店。仅处理由当天体验登录创建的代理，不接受调用方指定的店铺或身份。
+async function demoBranch(root: PostgresJsDatabase, actor: SignedIn) {
+  const { tenant, buyer } = actor;
+  if (actor.role !== 'agent' || actor.slug !== 'demo-' + tenant) return reply({ code: 'FORBIDDEN' }, 403);
+  const slug = 'sub-' + tenant;
+  const child = actorFor('branch:' + tenant, 'shop');
+  return platformDatabase(root).transaction(async (tx) => {
+    const [owner] = await tx.execute(
+      sql`select buyer from accounts where tenant=${tenant} and buyer=${buyer} and role='agent' and not suspended and current_database()='accthub_demo' and current_user='accthub_runtime' and row_security_active('purchases') for update`
+    );
+    if (!owner) return reply({ code: 'FORBIDDEN' }, 403);
+    const [created] = await tx.execute(
+      sql`insert into tenants(tenant,slug,brand) values(${child},${slug},'星尘 AI 研选社') on conflict(tenant) do nothing returning tenant`
+    );
+    let administrator: string;
+    if (created) {
+      const [admin] = await tx.execute<{ buyer: string }>(
+        sql`insert into accounts(tenant,email,password_hash,role) values(${child},'agent@example.invalid','-','admin') returning buyer`
+      );
+      await tx.execute(
+        sql`insert into branches(parent,agent,branch,administrator) values(${tenant},${buyer},${child},${admin.buyer})`
+      );
+      administrator = admin.buyer;
+      const sample = products.find((p) => p.title === 'Studio');
+      if (!sample) throw new Error('缺少分店样品');
+      await tx.execute(
+        sql`insert into offers(tenant,sku,title,price,cost,available,instant) values(${child},${sample.sku},${sample.title},1690,${sample.price},3,true)`
+      );
+      await post(tx, child, 'opening', 'inventory', 'equity', BigInt(sample.price) * 3n);
+      await authorizeSupply(tx, actor, {
+        sku: sample.sku,
+        source: sample.sku,
+        cents: sample.price,
+        units: 3,
+      });
+      const [customer] = await tx.execute<{ buyer: string }>(
+        sql`insert into accounts(tenant,email,password_hash,role) values(${child},'buyer@example.invalid','-','member') returning buyer`
+      );
+      const manager = { tenant: child, buyer: administrator, role: 'admin' as const };
+      const shopper = { tenant: child, buyer: customer.buyer };
+      const requestId = crypto.randomUUID();
+      await configureLimit(tx, manager, { version: 0, minutes: 60, capacity: 0, reviewCents: '1' });
+      await openCheckout(tx, shopper, { sku: sample.sku, requestId, instant: true, expectedCents: '1690' });
+      const attempt = await preparePayment(tx, shopper, requestId, { provider: 'alipay', cents: '1690' });
+      await payReceipt(tx, child, customer.buyer, attempt.requestId, '1690');
+      const [sale] = await tx.execute<{ id: string }>(
+        sql`select id from purchases where tenant=${child} and buyer=${customer.buyer} and request_id=${requestId}`
+      );
+      if (!sale || !(await approve(tx, manager, sale.id, '分店订单已通过审核')))
+        throw new Error('分店订单未进入待供货状态');
+      await configureLimit(tx, manager, { version: 1, minutes: 60, capacity: 0, reviewCents: '0' });
+      await bindAgentTenant(tx, child);
+    } else {
+      const [shop] = await tx.execute<{ administrator: string }>(
+        sql`select administrator from branches where parent=${tenant} and agent=${buyer} and branch=${child}`
+      );
+      if (!shop) return reply({ code: 'FORBIDDEN' }, 403);
+      administrator = shop.administrator;
+      await bindAgentTenant(tx, child);
+    }
+    const [manager] = await tx.execute<{ buyer: string }>(
+      sql`select buyer from accounts where tenant=${child} and buyer=${administrator} and role='admin' and not suspended and email='agent@example.invalid'`
+    );
+    if (!manager) return reply({ code: 'FORBIDDEN' }, 403);
+    const token = await issueSession(tx, child, manager.buyer);
+    await tx.execute(
+      sql`update sessions set expires_at=least(expires_at,((now() at time zone 'UTC')::date+1)::timestamp at time zone 'UTC') where tenant=${child} and digest=${digest(token)}`
+    );
+    return reply({ token, slug });
+  });
+}
 const writes = new Set([
+  '/api/demo/branch',
+  '/api/branches/desk/preferences',
+  '/api/branches/desk/prices',
+  '/api/branches/desk/customize',
+  '/api/manage/coupons',
+
   '/api/auth/logout',
   '/api/redeem',
   '/api/demo/cashier',
@@ -317,6 +405,16 @@ export default {
     const { pathname, origin } = new URL(request.url);
     if (request.method === 'GET' && pathname === '/readyz')
       return reply({ revision: env.DEMO_REVISION, mode: 'demo', configured: !!env.DEMO_DATABASE_URL });
+    if (request.method === 'GET' && pathname === '/api/setup/status')
+      return reply({
+        initialized: true,
+        requires_setup: false,
+        is_production: false,
+        has_admin_secret: false,
+      });
+    if (request.method === 'GET' && pathname === '/api/oidc/status')
+      return reply({ enabled: false, linked: false });
+    if (request.method === 'GET' && pathname === '/api/shops/main/articles') return reply([]);
     if (request.method === 'GET' && pathname === '/api/site') return reply({ slug: 'main' });
     if (request.method === 'GET' && pathname === '/api/guest/policy')
       return reply({ enabled: true, overrides: {}, methods: [] });
@@ -327,6 +425,7 @@ export default {
     const order =
       request.method === 'POST' &&
       (trade.test(pathname) ||
+        /^\/api\/branches\/orders\/[a-f0-9-]{36}\/fund$/.test(pathname) ||
         /^\/api\/(?:checkout(?:\/[a-f0-9-]{36}\/(?:payments|cancel))?|demo\/pay\/[a-f0-9-]{36})$/.test(
           pathname
         ) ||
@@ -381,6 +480,12 @@ export default {
         }
         const payment = pathname === '/api/demo/cashier';
         const actor = !publicRead ? await session(platformDatabase(root), token) : undefined;
+        if (pathname === '/api/demo/branch')
+          return actor && request.method === 'POST'
+            ? await demoBranch(root, actor)
+            : reply({ code: 'FORBIDDEN' }, 403);
+        if (actor?.role === 'admin' && pathname === '/api/manage/usdt/rate' && request.method === 'GET')
+          return reply({ value: '67200', source: 'Sandbox' });
         const guest = actor?.slug.startsWith('g-');
         if (guest && !guestRoute(request.method, pathname)) return reply({ code: 'FORBIDDEN' }, 403);
         if (pathname === '/api/guest/receipt')
