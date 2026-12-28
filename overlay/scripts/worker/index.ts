@@ -431,7 +431,7 @@ const writes = new Set([
 const trade =
   /^\/api\/(?:orders(?:\/[a-f0-9-]{36}\/(?:claim|refund))?|groups\/[a-f0-9-]{36}\/join|bundles\/[a-f0-9-]{36}\/buy|pricing\/checkout)$/;
 const shopOperation =
-  /^\/api\/(?:partnerships(?:\/[a-f0-9-]{36}\/(?:accept|end))?|manage\/(?:listings(?:\/copy)?|products(?:\/[a-f0-9-]{36}\/archive)?))$/;
+  /^\/api\/(?:partnerships(?:\/[a-f0-9-]{36}\/(?:accept|end|return))?|manage\/(?:listings(?:\/copy)?|products(?:\/[a-f0-9-]{36}\/archive)?))$/;
 const partialRefund =
   /^\/api\/(?:orders\/[a-f0-9-]{36}\/partial-refunds|partial-refunds\/[a-f0-9-]{36}\/check)$/;
 export default {

@@ -116,5 +116,16 @@ export async function verifyMarket(call, { admin, agent, agentB, childB, member,
   assert.equal(await stock(), 1);
   assert.equal((await read(admin)).contracts.find((row) => row.id === retail.id).state, 'ended');
   await call('/api/checkout', { ...buy, requestId: randomUUID() }, member, 409);
+  const step = (await read(b.token)).orders.find((r) => r.incoming && r.partner === a.slug && r.title === product.title);
+  assert.ok(step);
+  const refund = `${path}/${step.id}/return`;
+  await call(refund, { action: 'request' }, b.token);
+  await call(refund, { action: 'approve' }, b.token, 403);
+  await call(refund, { action: 'approve' }, a.token);
+  await call(refund, { action: 'approve' }, a.token);
+  assert.equal((await funds(agentB)).available, before.available);
+  assert.equal((await read(b.token)).orders.find((r) => r.id === step.id).returned, true);
+  assert.equal(await stock(), 1);
+  console.log('撤约后的跨店采购退款、重复确认及库存守恒通过');
   console.log('分店首次上架、跨场景隔离、两级转供、经营资金占用与释放、撤约后原单交付通过');
 }
