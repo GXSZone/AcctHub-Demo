@@ -17,6 +17,9 @@ supplyPreview({
   payments: [
     { id: 'demo_instant', name: '模拟支付', description: '', enabled: 1 },
     { id: 'alipay_demo', name: 'Alipay · Demo', description: '', enabled: 1 },
+    { id: 'wechat_demo', name: 'WeChat · Demo', description: '', enabled: 1 },
+    { id: 'stripe_demo', name: 'Stripe · Demo', description: '', enabled: 1 },
+    { id: 'usdt_demo', name: 'USDT · Demo', description: '', enabled: 1 },
   ],
   brand: new URLSearchParams(location.search).get('tenant') === 'studio' ? '星尘 AI 研选社' : 'AcctHub',
   capabilities: {

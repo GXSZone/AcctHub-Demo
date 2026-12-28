@@ -5,10 +5,75 @@
 import { Loader2, QrCode, ShieldAlert, X } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useI18n } from '../i18n';
+import { useDisplayCurrency } from '../lib/currency';
 import { useCommonModalsI18n } from '../i18n/namespaces/common-modals';
 import { attachDialogLightDismissFallback, closeDialogSmoothly, openDialogModal } from '../lib/uiHelpers';
 
+const messages = {
+  'zh-CN': [
+    '模拟付款',
+    '仅供演示，请勿扫码付款或转账。',
+    '模拟失败',
+    '模拟超时',
+    '付款失败，未扣款',
+    '支付已超时，未扣款',
+    '重新支付',
+    '确认模拟付款',
+    '模拟链上确认中…',
+    '模拟收银台，无需填写银行卡信息。',
+  ],
+  'zh-TW': [
+    '模擬付款',
+    '僅供展示，請勿掃碼付款或轉帳。',
+    '模擬失敗',
+    '模擬逾時',
+    '付款失敗，未扣款',
+    '付款逾時，未扣款',
+    '重新付款',
+    '確認模擬付款',
+    '模擬鏈上確認中…',
+    '模擬收銀台，無需填寫銀行卡資訊。',
+  ],
+  en: [
+    'Simulated checkout',
+    'Demo only. Do not pay or transfer funds.',
+    'Simulate failure',
+    'Simulate timeout',
+    'Payment failed. No charge.',
+    'Expired. No charge.',
+    'Try again',
+    'Confirm simulated payment',
+    'Simulating network confirmations…',
+    'Test checkout. No card details required.',
+  ],
+  ja: [
+    '模擬決済',
+    'デモ専用です。送金しないでください。',
+    '失敗を試す',
+    '期限切れを試す',
+    '決済失敗。請求なし。',
+    '期限切れ。請求なし。',
+    '再試行',
+    '模擬決済を確定',
+    '承認をシミュレート中…',
+    'カード情報は不要です。',
+  ],
+  ko: [
+    '모의 결제',
+    '데모 전용입니다. 송금하지 마세요.',
+    '실패 테스트',
+    '시간 초과 테스트',
+    '실패했습니다. 청구 없음.',
+    '시간 초과. 청구 없음.',
+    '다시 결제',
+    '모의 결제 확인',
+    '네트워크 확인 중…',
+    '카드 정보가 필요하지 않습니다.',
+  ],
+};
 interface DemoCashierModalProps {
+  method: string;
   open: boolean;
   amount: number;
   productTitle: string;
@@ -21,6 +86,7 @@ interface DemoCashierModalProps {
 }
 
 export function DemoCashierModal({
+  method,
   open,
   amount,
   productTitle,
@@ -34,8 +100,32 @@ export function DemoCashierModal({
   const m = useCommonModalsI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const submittingRef = useRef(submitting);
-  submittingRef.current = submitting;
-  const [channel, setChannel] = useState<'alipay' | 'wechat'>('alipay');
+
+  const { locale } = useI18n();
+  const { formatMoneyFixed } = useDisplayCurrency();
+  const t = messages[locale];
+  const channel = method === 'demo_instant' ? 'Alipay' : method.split('_')[0];
+  const stripe = channel === 'stripe';
+  const [state, setState] = useState<'ready' | 'failed' | 'expired' | 'network'>('ready');
+  const [attempt, retry] = useState(0);
+  const deadline = useRef(Date.now() + 15 * 60_000);
+  const confirmPay = useRef(onConfirmPay);
+  confirmPay.current = onConfirmPay;
+  const busy = submitting || state === 'network';
+  submittingRef.current = busy;
+  useEffect(() => {
+    if (!open || state !== 'ready' || submitting) return;
+    const timer = setTimeout(() => setState('expired'), Math.max(0, deadline.current - Date.now()));
+    return () => clearTimeout(timer);
+  }, [state, open, submitting]);
+  useEffect(() => {
+    if (state !== 'network') return;
+    const timer = setTimeout(() => {
+      setState('ready');
+      confirmPay.current();
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [state]);
   const [qrDataUrl, setQrDataUrl] = useState('');
 
   const requestClose = useCallback(() => {
@@ -51,18 +141,22 @@ export function DemoCashierModal({
     } else if (dlg.open && typeof dlg.close === 'function') {
       dlg.close();
     }
-    return attachDialogLightDismissFallback(dlg, () => {
-      if (!submittingRef.current) onCancel();
-    });
+    return attachDialogLightDismissFallback(
+      dlg,
+      () => {
+        if (!submittingRef.current) onCancel();
+      },
+      () => !submittingRef.current
+    );
   }, [open, onCancel]);
 
   useEffect(() => {
-    if (!open) {
+    if (!open || stripe || state !== 'ready') {
       setQrDataUrl('');
       return;
     }
     let cancelled = false;
-    const uri = `accthub://sandbox-pay/${channel}?amount=${amount.toFixed(2)}&qty=${quantity}`;
+    const uri = JSON.stringify({ demo: true, channel, amount, quantity, attempt });
     void QRCode.toDataURL(uri, { width: 210, margin: 1 })
       .then((url) => {
         if (!cancelled) setQrDataUrl(url);
@@ -73,14 +167,15 @@ export function DemoCashierModal({
     return () => {
       cancelled = true;
     };
-  }, [open, channel, amount, quantity]);
+  }, [open, channel, amount, quantity, stripe, state, attempt]);
 
   if (!open) return null;
 
   return (
     <dialog
       ref={dialogRef}
-      {...({ closedby: submitting ? 'none' : 'any' } as Record<string, string>)}
+      {...({ closedby: busy ? 'none' : 'any' } as Record<string, string>)}
+      data-demo-cashier={method}
       aria-labelledby="demo-cashier-title"
       aria-label={m.cshDialogAria}
       className="acct-dialog"
@@ -96,12 +191,12 @@ export function DemoCashierModal({
               {m.demoCashierBadge}
             </div>
             <h3 id="demo-cashier-title" className="font-editorial text-xl font-semibold mt-0.5">
-              {m.demoCashierTitle}
+              {t[0]} · {channel.toUpperCase()}
             </h3>
           </div>
           <button
             type="button"
-            disabled={submitting}
+            disabled={busy}
             onClick={requestClose}
             className="w-8 h-8 rounded-full inline-flex items-center justify-center cursor-pointer shrink-0"
             style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--ink-secondary)' }}
@@ -119,71 +214,69 @@ export function DemoCashierModal({
             {productTitle} · {specName} × {quantity}
           </div>
           <div className="text-2xl font-bold font-mono-num" style={{ color: 'var(--accent)' }}>
-            ¥{amount.toFixed(2)}
+            {formatMoneyFixed(amount)}
           </div>
           <div className="text-[11px] truncate" style={{ color: 'var(--ink-muted)' }}>
             {m.demoCashierEmailLabel}：{contactEmail}
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            disabled={submitting}
-            aria-pressed={channel === 'alipay'}
-            onClick={() => setChannel('alipay')}
-            className="py-2 rounded-xl border text-xs font-medium cursor-pointer disabled:opacity-50"
-            style={{
-              borderColor: channel === 'alipay' ? 'var(--accent)' : 'var(--border-color)',
-              backgroundColor: channel === 'alipay' ? 'var(--accent-soft)' : 'var(--bg-canvas)',
-              color: channel === 'alipay' ? 'var(--accent)' : 'var(--ink-secondary)',
-            }}
-          >
-            {m.demoCashierChannelAlipay}
-          </button>
-          <button
-            type="button"
-            disabled={submitting}
-            aria-pressed={channel === 'wechat'}
-            onClick={() => setChannel('wechat')}
-            className="py-2 rounded-xl border text-xs font-medium cursor-pointer disabled:opacity-50"
-            style={{
-              borderColor: channel === 'wechat' ? 'var(--accent)' : 'var(--border-color)',
-              backgroundColor: channel === 'wechat' ? 'var(--accent-soft)' : 'var(--bg-canvas)',
-              color: channel === 'wechat' ? 'var(--accent)' : 'var(--ink-secondary)',
-            }}
-          >
-            {m.demoCashierChannelWechat}
-          </button>
-        </div>
-
-        <div className="flex flex-col items-center gap-2">
-          <div className="p-2.5 bg-white rounded-xl border" style={{ borderColor: 'var(--border-color)' }}>
-            {qrDataUrl ? (
-              <img src={qrDataUrl} alt={m.cshQrAlt} className="w-44 h-44" />
-            ) : (
-              <div className="w-44 h-44 flex items-center justify-center" aria-hidden="true">
-                <QrCode className="w-10 h-10 opacity-40" />
-              </div>
-            )}
+        {state !== 'ready' ? (
+          <p role="status" className="text-center py-6">
+            {state === 'network' ? t[8] : state === 'failed' ? t[4] : t[5]}
+          </p>
+        ) : stripe ? (
+          <p className="text-sm">{t[9]}</p>
+        ) : (
+          <div className="flex flex-col items-center gap-2">
+            <div className="p-2.5 bg-white rounded-xl border" style={{ borderColor: 'var(--border-color)' }}>
+              {qrDataUrl ? (
+                <img src={qrDataUrl} alt={m.cshQrAlt} className="w-44 h-44" />
+              ) : (
+                <div className="w-44 h-44 flex items-center justify-center" aria-hidden="true">
+                  <QrCode className="w-10 h-10 opacity-40" />
+                </div>
+              )}
+            </div>
+            <div className="text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+              {m.demoCashierQrHint}
+            </div>
           </div>
-          <div className="text-[11px]" style={{ color: 'var(--ink-muted)' }}>
-            {m.demoCashierQrHint}
-          </div>
-        </div>
+        )}
 
         <div
           className="rounded-xl p-3 text-[11px] leading-relaxed flex items-start gap-2"
           style={{ backgroundColor: 'var(--warning-soft)', color: 'var(--warning)' }}
         >
           <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-          <span>{m.demoCashierHint}</span>
+          <span>{t[1]}</span>
         </div>
 
+        {!busy && state === 'ready' && (
+          <div className="flex justify-center gap-4 text-xs">
+            <button
+              type="button"
+              data-sim="fail"
+              className="underline cursor-pointer"
+              onClick={() => setState('failed')}
+            >
+              {t[2]}
+            </button>
+            <button
+              type="button"
+              data-sim="timeout"
+              className="underline cursor-pointer"
+              onClick={() => setState('expired')}
+            >
+              {t[3]}
+            </button>
+          </div>
+        )}
         <div className="flex gap-2.5 pt-1">
           <button
             type="button"
-            disabled={submitting}
+            disabled={busy}
+            data-sim="cancel"
             onClick={requestClose}
             className="px-4 py-2.5 rounded-xl border text-xs font-medium cursor-pointer"
             style={{ borderColor: 'var(--border-color)', color: 'var(--ink-secondary)' }}
@@ -192,13 +285,27 @@ export function DemoCashierModal({
           </button>
           <button
             type="button"
-            disabled={submitting}
-            onClick={onConfirmPay}
+            disabled={busy}
+            data-sim={state === 'ready' ? 'pay' : 'retry'}
+            onClick={() => {
+              if (state !== 'ready') {
+                deadline.current = Date.now() + 15 * 60_000;
+                retry((n) => n + 1);
+                setState('ready');
+                return;
+              }
+              if (Date.now() >= deadline.current) {
+                setState('expired');
+                return;
+              }
+              if (channel === 'usdt') setState('network');
+              else onConfirmPay();
+            }}
             className="flex-1 py-2.5 rounded-xl text-xs font-semibold cursor-pointer inline-flex items-center justify-center gap-1.5 disabled:opacity-55"
             style={{ backgroundColor: 'var(--accent)', color: '#FAF9F5' }}
           >
             {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
-            {submitting ? m.demoCashierPayingBtn : m.demoCashierConfirmBtn}
+            {busy ? m.demoCashierPayingBtn : state === 'ready' ? t[7] : t[6]}
           </button>
         </div>
       </div>

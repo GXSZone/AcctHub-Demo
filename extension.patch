@@ -891,7 +891,7 @@ index fb407c9..a512fff 100644
      const info = await call(oidc, 'oidc', payload.oidc, token);
      return { callback_base_url: info.origin, providers: [], oidc: info };
 diff --git a/apps/web/classic/src/api/orders.api.ts b/apps/web/classic/src/api/orders.api.ts
-index c4ab0da..d367b2a 100644
+index c4ab0da..e25f05b 100644
 --- a/apps/web/classic/src/api/orders.api.ts
 +++ b/apps/web/classic/src/api/orders.api.ts
 @@ -141,7 +141,8 @@ export const ordersApi = {
@@ -899,7 +899,7 @@ index c4ab0da..d367b2a 100644
          payload.payment_method
        );
 -
-+      if (__ACCTHUB_SANDBOX__ && payload.payment_method === 'demo_instant')
++      if (__ACCTHUB_SANDBOX__)
 +        await ordersApi.simulateSandboxPay?.(pending.payment_intent.intent_no);
        return pending;
      }
@@ -2915,7 +2915,7 @@ index 11924e4..0cc9857 100644
      .filter((p) => p.enabled)
      .map((p) => p.provider);
 diff --git a/apps/web/classic/src/features/storefront/ProductCheckoutForm.tsx b/apps/web/classic/src/features/storefront/ProductCheckoutForm.tsx
-index f9cfabe..17d754d 100644
+index f9cfabe..5d4c021 100644
 --- a/apps/web/classic/src/features/storefront/ProductCheckoutForm.tsx
 +++ b/apps/web/classic/src/features/storefront/ProductCheckoutForm.tsx
 @@ -3,7 +3,7 @@
@@ -2946,7 +2946,7 @@ index f9cfabe..17d754d 100644
    const productRequiresLogin = !user && (Boolean(product.require_login) || c.groupBuyMode !== 'regular');
    const guestRequiresLogin = productRequiresLogin;
    const guestText = guestMessages(locale);
-@@ -171,13 +176,24 @@ export function ProductCheckoutForm({
+@@ -171,13 +176,23 @@ export function ProductCheckoutForm({
        onOpenAuth();
        return;
      }
@@ -2954,8 +2954,7 @@ index f9cfabe..17d754d 100644
 -    void c.handleCheckout(e);
 +    if (
 +      __ACCTHUB_SANDBOX__ &&
-+      user &&
-+      c.paymentMethod === 'demo_instant' &&
++      c.paymentMethod !== 'balance' &&
 +      c.totalAmount > 0 &&
 +      c.activeSpecStock >= c.quantity
 +    ) {
@@ -2974,7 +2973,7 @@ index f9cfabe..17d754d 100644
          <div
            className="flex items-end justify-between gap-2 pb-4 border-b"
            style={{ borderColor: 'var(--border-color)' }}
-@@ -509,6 +525,29 @@ export function ProductCheckoutForm({
+@@ -509,6 +524,30 @@ export function ProductCheckoutForm({
            </Suspense>
          )}
        </form>
@@ -2982,6 +2981,7 @@ index f9cfabe..17d754d 100644
 +        <Suspense fallback={null}>
 +          <LazyDemoCashierModal
 +            open={demoCashierOpen}
++            method={c.paymentMethod}
 +            amount={c.totalAmount}
 +            productTitle={product.title}
 +            specName={c.activeSpec?.name || ''}
@@ -3813,7 +3813,7 @@ index 4ae6f60..3922de6 100644
    ntcDownlineBadge: '下級通知',
    valRequired: '請填寫此項內容。',
 diff --git a/apps/web/classic/src/i18n/namespaces/storefront/en.ts b/apps/web/classic/src/i18n/namespaces/storefront/en.ts
-index 93ed209..b0bab38 100644
+index 02d72ee..af26f87 100644
 --- a/apps/web/classic/src/i18n/namespaces/storefront/en.ts
 +++ b/apps/web/classic/src/i18n/namespaces/storefront/en.ts
 @@ -48,6 +48,8 @@ export const storefrontEn: StorefrontDict = {
@@ -3835,7 +3835,7 @@ index 93ed209..b0bab38 100644
    payBalanceDesc: 'Instant Settlement',
    errCouponInvalid: 'Coupon unavailable',
 diff --git a/apps/web/classic/src/i18n/namespaces/storefront/ja.ts b/apps/web/classic/src/i18n/namespaces/storefront/ja.ts
-index 0e79720..90af770 100644
+index f79bc0e..4420057 100644
 --- a/apps/web/classic/src/i18n/namespaces/storefront/ja.ts
 +++ b/apps/web/classic/src/i18n/namespaces/storefront/ja.ts
 @@ -47,6 +47,7 @@ export const storefrontJa: StorefrontDict = {
@@ -3856,7 +3856,7 @@ index 0e79720..90af770 100644
    payBalanceDesc: '残高即時決済',
    errCouponInvalid: 'クーポンは無効です',
 diff --git a/apps/web/classic/src/i18n/namespaces/storefront/ko.ts b/apps/web/classic/src/i18n/namespaces/storefront/ko.ts
-index ac4b3d3..ad82707 100644
+index 93035d5..c494911 100644
 --- a/apps/web/classic/src/i18n/namespaces/storefront/ko.ts
 +++ b/apps/web/classic/src/i18n/namespaces/storefront/ko.ts
 @@ -47,6 +47,7 @@ export const storefrontKo: StorefrontDict = {
@@ -3877,7 +3877,7 @@ index ac4b3d3..ad82707 100644
    payBalanceDesc: '잔액 즉시 차감',
    errCouponInvalid: '사용할 수 없는 쿠폰입니다',
 diff --git a/apps/web/classic/src/i18n/namespaces/storefront/zh-CN.ts b/apps/web/classic/src/i18n/namespaces/storefront/zh-CN.ts
-index 727ba34..1f6eaac 100644
+index 6c5df71..054cc36 100644
 --- a/apps/web/classic/src/i18n/namespaces/storefront/zh-CN.ts
 +++ b/apps/web/classic/src/i18n/namespaces/storefront/zh-CN.ts
 @@ -43,6 +43,8 @@ export const storefrontZhCN = {
@@ -3899,7 +3899,7 @@ index 727ba34..1f6eaac 100644
    payBalanceDesc: '余额秒付',
    errCouponInvalid: '优惠券不可用',
 diff --git a/apps/web/classic/src/i18n/namespaces/storefront/zh-TW.ts b/apps/web/classic/src/i18n/namespaces/storefront/zh-TW.ts
-index 93aeb8d..09fdf51 100644
+index c7f6a99..f5944eb 100644
 --- a/apps/web/classic/src/i18n/namespaces/storefront/zh-TW.ts
 +++ b/apps/web/classic/src/i18n/namespaces/storefront/zh-TW.ts
 @@ -45,6 +45,8 @@ export const storefrontZhTW: StorefrontDict = {

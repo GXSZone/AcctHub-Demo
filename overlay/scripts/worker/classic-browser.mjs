@@ -8,6 +8,16 @@ export async function classicBrowser(origin) {
   try {
     const errors = [];
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    let guestOrders = 0;
+    page.on('dialog', (dialog) => {
+      errors.push(dialog.type());
+      void dialog.dismiss();
+    });
+    page.on('request', (req) => {
+      if (req.url() === origin + '/api/orders' && req.method() === 'POST') guestOrders++;
+    });
+    const confirmAction = page.locator('dialog[open][aria-labelledby="acct-confirm-title"] button').last();
+
     page.setDefaultTimeout(18000);
     // 通过 Worker 本身验证静态资源与深链接，禁止外部字体影响回归。
     await page.route('**/*', (route) =>
@@ -127,15 +137,47 @@ export async function classicBrowser(origin) {
     assert.ok(gap >= 16, `支付方式与优惠券间距过小，实际为 ${gap}px`);
     await visit(link, 'product-gemini');
     for (const action of ['refund', 'claim']) {
+      if (action === 'claim') await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(origin + link);
+      if (action === 'claim') await page.getByText('选择方案与规格', { exact: true }).first().click();
       await page.locator('[data-guest-email]').fill('buyer@example.invalid');
       if (action === 'claim') await page.locator('[data-guest-password]').fill(crypto.randomUUID());
-      await page.locator('[data-payment-method="demo_instant"]').click();
-      const created = page.waitForResponse(
-        (r) => r.url() === origin + '/api/orders' && r.request().method() === 'POST'
-      );
+      const before = guestOrders;
+      const modal = page.locator('dialog[open][data-demo-cashier]');
+      if (action === 'refund') {
+        for (const method of ['demo_instant', 'wechat_demo', 'stripe_demo']) {
+          await page.locator('[data-payment-method="' + method + '"]').click();
+          await page.locator('[data-guest-submit]').click();
+          await expect(modal).toHaveAttribute('data-demo-cashier', method);
+          if (method === 'stripe_demo') await expect(modal.locator('input,img')).toHaveCount(0);
+          else await expect(modal.locator('img')).toBeVisible();
+          await modal.locator('[data-sim="cancel"]').click();
+          await expect(modal).toHaveCount(0);
+        }
+      }
+      await page
+        .locator(
+          action === 'refund' ? '[data-payment-method="alipay_demo"]' : '[data-payment-method="usdt_demo"]'
+        )
+        .click();
       await page.locator('[data-guest-submit]').click();
-      const paid = await created;
+      await expect(modal.locator('img')).toBeVisible();
+      if (action === 'refund') {
+        await expect(modal).toContainText('模拟付款');
+        assert.ok(await modal.evaluate((d) => d.scrollWidth <= d.clientWidth + 1));
+        for (const state of ['fail', 'timeout']) {
+          await modal.locator('[data-sim="' + state + '"]').click();
+          await expect(modal.locator('img')).toHaveCount(0);
+          await modal.locator('[data-sim="retry"]').click();
+          await expect(modal.locator('img')).toBeVisible();
+        }
+      }
+      assert.equal(guestOrders, before);
+      const [paid] = await Promise.all([
+        page.waitForResponse((r) => r.url() === origin + '/api/orders' && r.request().method() === 'POST'),
+        modal.locator('[data-sim="pay"]').click(),
+      ]);
+      assert.equal(guestOrders, before + 1);
       assert.equal(paid.status(), 200);
       const { id } = await paid.json();
       await page.waitForURL(/\/orders(?:\?|$)/);
@@ -145,14 +187,20 @@ export async function classicBrowser(origin) {
       await expect(button).toBeVisible({ timeout: 18000 });
       assert.equal(await page.evaluate(() => sessionStorage.getItem('accthub.store.session')), null);
       await shot('guest-orders');
-      page.once('dialog', (dialog) => dialog.accept());
+      await button.click();
+      await expect(confirmAction).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(confirmAction).toHaveCount(0);
+      await expect(button).toBeEnabled();
       const finish = page.waitForResponse((r) => r.url() === `${origin}/api/orders/${id}/${action}`);
       await button.click();
+      await confirmAction.click();
       const finished = await finish;
       assert.equal(finished.status(), 200);
       assert.equal((await finished.json()).state, action === 'claim' ? 'claimed' : 'refunded');
       await page.waitForLoadState('networkidle');
     }
+    await page.setViewportSize({ width: 1440, height: 900 });
     console.log('游客模拟付款、刷新查单、退款与领取通过');
     await visit('/?tenant=studio', 'agent-store');
     for (const role of ['admin', 'agent', 'member']) {
@@ -290,9 +338,10 @@ export async function classicBrowser(origin) {
       await page.waitForLoadState('networkidle');
     }
     await page.click('.demo-banner summary');
-    page.once('dialog', (dialog) => dialog.accept());
+
     const revoked = page.waitForResponse((r) => r.url().endsWith('/api/auth/logout'));
     await page.click('#demo-reset');
+    await confirmAction.click();
     assert.equal((await revoked).status(), 200);
     await page
       .getByRole('button', { name: /登录.*注册/ })

@@ -1,3 +1,4 @@
+import { openConfirm } from '../../../apps/web/classic/src/components/ConfirmDialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { api } from '../../../apps/web/shop';
@@ -174,7 +175,7 @@ export function Banner({ lang, session, exit }: { lang: string; session: string;
   const w = words[lang] ?? words.en;
   if (!session) return null;
   async function reset() {
-    if (!window.confirm(w[7])) return;
+    if (!(await openConfirm({ title: w[6], description: w[7], confirmLabel: w[6] }))) return;
     sessionStorage.removeItem(key);
     exit();
     if (session)
