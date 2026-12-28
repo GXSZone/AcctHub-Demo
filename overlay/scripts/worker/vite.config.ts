@@ -12,12 +12,11 @@ export default defineConfig(({ mode }) => ({
           return mode === 'sandbox'
             ? html.replace(
                 '<script type="module"',
-                '<script type="module" src="../../../scripts/worker/classic.ts"></script><script type="module"'
+                '<script type="module" src="../../../scripts/worker/classic.tsx"></script><script type="module"'
               )
             : html;
         },
       },
     },
   ],
-  define: { __ACCTHUB_SANDBOX__: JSON.stringify(mode === 'sandbox') },
 }));

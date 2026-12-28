@@ -93,11 +93,11 @@ export async function verify(origin, revision) {
   const desk = '/api/branches/desk/orders';
   const [waiting] = (await call(desk, null, child.token)).items;
   assert.equal(waiting.status, 'supply_reserved');
-  const fund = '/api/branches/orders/' + waiting.id + '/fund';
+  const deliver = '/api/branches/orders/' + waiting.id + '/deliver';
   const before = (await call('/api/store', null, agent)).balance;
   assert.equal(before, '3710');
-  await call(fund, {}, member, 403);
-  for (let i = 0; i < 2; i++) assert.equal((await call(fund, {}, agent)).status, 'delivered');
+  await call(deliver, {}, member, 403);
+  for (let i = 0; i < 2; i++) assert.equal((await call(deliver, {}, agent)).status, 'delivered');
   assert.equal((await call('/api/store', null, agent)).balance, before);
   assert.equal((await call(desk, null, child.token)).items[0].status, 'delivered');
   const second = await call('/api/demo/branch', {}, agent);

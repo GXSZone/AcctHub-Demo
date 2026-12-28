@@ -21,6 +21,7 @@ assert.equal(
 	"accthub",
 );
 if (process.env.SOURCE_SHA) assert.equal(revision, process.env.SOURCE_SHA);
+assert.ok(!existsSync("extension.patch"),"禁止覆盖公开源码");
 const dir = resolve(".build");
 const marker = resolve(dir, ".source-revision");
 if (existsSync(dir)) {
@@ -37,10 +38,5 @@ git(
 );
 execFileSync("tar", ["-xf", "source.tar"], { cwd: dir });
 rmSync(resolve(dir, "source.tar"));
-execFileSync(
-	"git",
-	["apply", "--whitespace=nowarn", "--directory=.build", "extension.patch"],
-	{ stdio: "inherit" },
-);
 cpSync("overlay", dir, { recursive: true, force: false, errorOnExist: true });
 console.log("已装配官方体验站", revision);

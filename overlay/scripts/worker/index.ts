@@ -385,6 +385,7 @@ const writes = new Set([
   '/api/branches/desk/prices',
   '/api/branches/desk/customize',
   '/api/manage/coupons',
+  '/api/manage/guest-policy',
 
   '/api/auth/logout',
   '/api/redeem',
@@ -414,6 +415,13 @@ export default {
       });
     if (request.method === 'GET' && pathname === '/api/oidc/status')
       return reply({ enabled: false, linked: false });
+    if (request.method === 'GET' && pathname === '/api/shops/main')
+      return reply({
+        offers: products,
+        brand: 'AcctHub',
+        announcement: '演示商城 · 仅供体验，请勿提交真实资料或资金。每日 UTC 00:00 重置。',
+        paused: false,
+      });
     if (request.method === 'GET' && pathname === '/api/shops/main/articles') return reply([]);
     if (request.method === 'GET' && pathname === '/api/site') return reply({ slug: 'main' });
     if (request.method === 'GET' && pathname === '/api/guest/policy')
@@ -425,7 +433,7 @@ export default {
     const order =
       request.method === 'POST' &&
       (trade.test(pathname) ||
-        /^\/api\/branches\/orders\/[a-f0-9-]{36}\/fund$/.test(pathname) ||
+        /^\/api\/branches\/orders\/[a-f0-9-]{36}\/deliver$/.test(pathname) ||
         /^\/api\/(?:checkout(?:\/[a-f0-9-]{36}\/(?:payments|cancel))?|demo\/pay\/[a-f0-9-]{36})$/.test(
           pathname
         ) ||
@@ -494,10 +502,6 @@ export default {
             : reply({ code: 'UNAUTHORIZED' }, 401);
         if (pathname === '/api/guest/history')
           return actor ? reply({ enabled: false, items: [] }) : reply({ code: 'UNAUTHORIZED' }, 401);
-        if (pathname === '/api/manage/guest-policy')
-          return actor && (actor.role === 'admin' || actor.role === 'agent')
-            ? reply({ enabled: true, allowBranches: true, version: 0, restricted: false, overrides: {} })
-            : reply({ code: 'FORBIDDEN' }, 403);
         if (payment && actor) return await cashier(root, actor, request);
         if ((payment || order) && !actor) return reply({ code: 'UNAUTHORIZED' }, 401);
         if (actor && order && !pathname.endsWith('/claim') && !pathname.endsWith('/refund')) {

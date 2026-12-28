@@ -1,0 +1,125 @@
+import { z } from 'zod';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { ComponentProps } from 'react';
+import { installHost, type HostedCheckout } from '../../apps/web/classic/src/host';
+import { AuthDemoShortcuts } from '../../apps/web/classic/src/components/AuthDemoShortcuts';
+import { DemoCashierModal } from '../../apps/web/classic/src/components/DemoCashierModal';
+import { session } from '../../apps/web/classic/src/api/orders.api';
+import { toast } from '../../apps/web/classic/src/lib/toast';
+import { useCommonModalsI18n } from '../../apps/web/classic/src/i18n/namespaces/common-modals';
+import { api } from '../../apps/web/shop';
+import { Banner } from './site/Banner';
+
+// 仅清理体验站前一天的临时查单凭据。
+try {
+  const stamp = 'accthub.demo.receipts.day';
+  const today = new Date().toISOString().slice(0, 10);
+  const previous = localStorage.getItem(stamp);
+  if (previous && previous !== today) localStorage.removeItem('accthub.guest.receipts.v1');
+  localStorage.setItem(stamp, today);
+} catch {
+  /* 禁用存储时仍可访问公开目录。 */
+}
+
+async function enter(role: 'admin' | 'agent' | 'member') {
+  const key = 'accthub.demo.seed';
+  const seed = sessionStorage.getItem(key) ?? (crypto.randomUUID() + crypto.randomUUID()).replaceAll('-', '');
+  sessionStorage.setItem(key, seed);
+  return (
+    await api(z.object({ token: z.string().length(64) }), '', '/demo/login', {
+      method: 'POST',
+      body: JSON.stringify({ seed, role }),
+    })
+  ).token;
+}
+const post = (data: object) => ({ method: 'POST', body: JSON.stringify(data) });
+const methods = [
+  { id: 'demo_instant', name: '模拟支付', description: '', enabled: 1 },
+  { id: 'alipay_demo', name: 'Alipay · Demo', description: '', enabled: 1 },
+  { id: 'wechat_demo', name: 'WeChat · Demo', description: '', enabled: 1 },
+  { id: 'stripe_demo', name: 'Stripe · Demo', description: '', enabled: 1 },
+  { id: 'usdt_demo', name: 'USDT · Demo', description: '', enabled: 1 },
+] as const;
+const info = z.object({ method: z.string(), title: z.string() });
+const key = (id: string) => 'accthub.demo.tender.' + id;
+function Cashier({ intent, token, refresh, close }: ComponentProps<HostedCheckout['Cashier']>) {
+  const client = useQueryClient();
+  const m = useCommonModalsI18n();
+  const id = z.uuid().parse(intent.intent_no);
+  const pay = useMutation({
+    mutationFn: async () => {
+      await api(z.object({ ok: z.literal(true) }), token ?? session(), '/demo/pay/' + id, post({}));
+      await refresh();
+    },
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['payment'] });
+      void client.invalidateQueries({ queryKey: ['account'] });
+    },
+    onError: () => toast.error(m.cshCheckErr, { alertRole: false }),
+  });
+  let item;
+  try {
+    item = info.parse(JSON.parse(sessionStorage.getItem(key(id)) ?? 'null'));
+  } catch {
+    item = { method: 'demo_instant', title: intent.biz_ref ?? id };
+  }
+  return (
+    <DemoCashierModal
+      method={item.method}
+      productTitle={item.title}
+      amount={intent.amount_cny}
+      expiresAt={intent.expires_at}
+      submitting={pay.isPending}
+      open
+      onCancel={close}
+      onConfirmPay={() => {
+        if (!pay.isPending) pay.mutate();
+      }}
+    />
+  );
+}
+const history = z.object({ paid: z.array(z.string()) });
+const providers = ['Stripe', 'Alipay', 'Epay', 'USDT'] as const;
+installHost({
+  Banner,
+  Login: ({ signIn }) => (
+    <AuthDemoShortcuts isSubAgentSite={false} onQuickFill={(role) => signIn(() => enter(role))} />
+  ),
+  branchSession: (token) =>
+    api(z.object({ token: z.string().length(64), slug: z.string() }), token, '/demo/branch', post({})),
+  checkout: {
+    methods: [...methods],
+    Cashier,
+    channel(name) {
+      if (!methods.some((x) => x.id === name)) throw new Error('INVALID');
+      return 'alipay';
+    },
+    prepare(id, method, title) {
+      if (method)
+        try {
+          sessionStorage.setItem(key(id), JSON.stringify({ method, title }));
+        } catch {
+          /* 存储不可用时仍按付款单确认。 */
+        }
+    },
+  },
+  topup: {
+    amount: 20,
+    async history(token, signal) {
+      const { paid } = await api(history, token, '/demo/cashier', { signal });
+      return {
+        methods: providers.filter((p) => !paid.includes(p)),
+        items: providers
+          .filter((p) => paid.includes(p))
+          .map((method) => ({ id: method, method, cents: '2000', state: 'paid' as const })),
+        unavailable: [],
+      };
+    },
+    async submit(token, { method, cents }) {
+      if (cents !== '2000') throw new Error('INVALID');
+      const { paid } = await api(history, token, '/demo/cashier', post({ provider: method }));
+      if (!paid.includes(method)) throw new Error('CONFLICT');
+      return { id: method, method, cents, state: 'paid' };
+    },
+  },
+});

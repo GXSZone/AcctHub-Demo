@@ -1,19 +1,15 @@
 import { Sparkles } from 'lucide-react';
-import type { useCommonModalsI18n } from '../i18n/namespaces/common-modals';
+import { useI18n } from '../i18n';
+import { labels } from './labels';
 
 interface AuthDemoShortcutsProps {
   isSubAgentSite: boolean;
   tenantSlug?: string | null;
-  dict: ReturnType<typeof useCommonModalsI18n>;
   onQuickFill: (type: 'member' | 'agent' | 'admin') => void;
 }
 
-export function AuthDemoShortcuts({
-  isSubAgentSite,
-  tenantSlug,
-  dict: m,
-  onQuickFill,
-}: AuthDemoShortcutsProps) {
+export function AuthDemoShortcuts({ isSubAgentSite, tenantSlug, onQuickFill }: AuthDemoShortcutsProps) {
+  const m = labels[useI18n().locale];
   return (
     <div
       className="mt-4 p-3 rounded-xl border text-xs"

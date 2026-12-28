@@ -1,3 +1,4 @@
+import { labels } from './labels';
 /**
  * 本地演示收银台扫码弹窗（基于原生 Top-Layer <dialog> 焦点陷阱与 Escape 键盘无障碍支持）
  */
@@ -185,7 +186,7 @@ export function DemoCashierModal({
               className="text-[11px] font-mono-num uppercase tracking-wider"
               style={{ color: 'var(--accent)' }}
             >
-              {m.demoCashierBadge}
+              {labels[locale].demoCashierBadge}
             </div>
             <h3 id="demo-cashier-title" className="font-editorial text-xl font-semibold mt-0.5">
               {t[0]} · {channel.toUpperCase()}
@@ -233,7 +234,7 @@ export function DemoCashierModal({
               )}
             </div>
             <div className="text-[11px]" style={{ color: 'var(--ink-muted)' }}>
-              {m.demoCashierQrHint}
+              {labels[locale].demoCashierQrHint}
             </div>
           </div>
         )}
@@ -275,7 +276,7 @@ export function DemoCashierModal({
             className="px-4 py-2.5 rounded-xl border text-xs font-medium cursor-pointer"
             style={{ borderColor: 'var(--border-color)', color: 'var(--ink-secondary)' }}
           >
-            {m.demoCashierCancelBtn}
+            {labels[locale].demoCashierCancelBtn}
           </button>
           <button
             type="button"
@@ -302,7 +303,7 @@ export function DemoCashierModal({
             style={{ backgroundColor: 'var(--accent)', color: '#FAF9F5' }}
           >
             {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
-            {busy ? m.demoCashierPayingBtn : state === 'ready' ? t[7] : t[6]}
+            {busy ? labels[locale].demoCashierPayingBtn : state === 'ready' ? t[7] : t[6]}
           </button>
         </div>
       </div>

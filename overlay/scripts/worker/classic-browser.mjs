@@ -288,11 +288,11 @@ export async function classicBrowser(origin) {
           if (role === 'agent' && tab === 'store_orders') {
             const retry = page.getByRole('button', { name: '重试交付' });
             await expect(retry).toHaveCount(1);
-            const funded = page.waitForResponse(
-              (r) => r.url().endsWith('/fund') && r.request().method() === 'POST'
+            const delivered = page.waitForResponse(
+              (r) => r.url().endsWith('/deliver') && r.request().method() === 'POST'
             );
             await retry.click();
-            assert.equal((await funded).status(), 200);
+            assert.equal((await delivered).status(), 200);
             await expect(retry).toHaveCount(0);
             await expect(page.locator('main')).toContainText('Studio');
           }
