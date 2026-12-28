@@ -123,6 +123,63 @@ export async function verify(origin, revision) {
   assert.equal(applied.state, 'applied');
   assert.equal((await call('/api/store', null, member)).balance, '10040');
   assert.equal((await call(`/api/orders/${applied.orderId}`, null, member)).sku, sku);
+  const visitor = {
+    email: 'buyer@example.invalid',
+    slug: 'main',
+    sku,
+    secret: randomUUID(),
+    password: randomUUID(),
+  };
+  assert.deepEqual(await call('/api/site'), { slug: 'main' });
+  assert.equal((await call('/api/guest/policy?slug=main')).enabled, true);
+  const quote = await call('/api/guest/quote', { slug: 'main', sku, coupon: 'BETA2' });
+  assert.equal(quote.price, '1190');
+  assert.equal(quote.pricing.discount, '100');
+  await call('/api/guest/quote', { slug: 'main', sku, coupon: 'NOPE' }, null, 409);
+  const { token: guest } = await call('/api/guest/start', visitor);
+  const purchase = { ...cmd, coupon: 'BETA2', expectedCents: quote.price, requestId: randomUUID() };
+  await call('/api/demo/cashier', null, guest, 403);
+  assert.equal((await call('/api/guest/receipt', null, guest)).orders.length, 0);
+  const order = await call('/api/orders', purchase, guest);
+  assert.equal((await call('/api/orders', purchase, guest)).id, order.id);
+  await call('/api/orders', { ...purchase, requestId: randomUUID() }, guest, 409);
+  await call(`/api/orders/${id}`, null, guest, 404);
+  const lookup = { slug: 'main', email: visitor.email, id: order.id, password: visitor.password };
+  await call('/api/guest/recover', { ...lookup, password: randomUUID() }, null, 401);
+  await call('/api/guest/recover', { ...lookup, slug: 'studio' }, null, 401);
+  const { token: found } = await call('/api/guest/recover', lookup);
+  await call('/api/guest/receipt', null, guest, 401);
+  const receipt = await call('/api/guest/receipt', null, found);
+  assert.equal(receipt.requestId, purchase.requestId);
+  assert.equal(receipt.orders[0].kind, 'license');
+  assert.equal(receipt.orders[0].cents, quote.price);
+  assert.equal(receipt.orders[0].id, order.id);
+  await call(`/api/orders/${order.id}/claim`, {}, found);
+  assert.equal((await call(`/api/orders/${order.id}`, null, found)).state, 'claimed');
+  const activation = await call(
+    `/api/assets/${order.id}/license`,
+    { action: 'activate', device: 'visitor', label: '体验设备' },
+    found
+  );
+  assert.equal(activation.active, true);
+  assert.equal((await call('/api/assets', null, found)).items[0].id, order.id);
+  const support = await call(
+    '/api/support/tickets',
+    { orderId: order.id, topic: 'after_sale', subject: '游客售后', body: '核对授权' },
+    found
+  );
+  assert.ok(support.id);
+  const { token: other } = await call('/api/guest/start', {
+    email: visitor.email,
+    slug: 'main',
+    sku,
+    secret: randomUUID(),
+  });
+  await call(`/api/orders/${order.id}`, null, other, 404);
+  const another = await call('/api/orders', cmd, other);
+  await call(`/api/orders/${another.id}/refund`, {}, other);
+  assert.equal((await call('/api/guest/receipt', null, other)).orders[0].state, 'refunded');
+  console.log('游客免登录购买、优惠、查单、交付、售后与退款通过');
   await call('/api/auth/logout', {}, member);
   await call('/api/auth/me', null, member, 401);
   console.log('演示登录、三角色、跨店隔离、模拟购买、重复请求、退款、领取与退出通过');

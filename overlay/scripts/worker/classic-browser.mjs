@@ -126,6 +126,34 @@ export async function classicBrowser(origin) {
     });
     assert.ok(gap >= 16, `支付方式与优惠券间距过小，实际为 ${gap}px`);
     await visit(link, 'product-gemini');
+    for (const action of ['refund', 'claim']) {
+      await page.goto(origin + link);
+      await page.locator('[data-guest-email]').fill('buyer@example.invalid');
+      if (action === 'claim') await page.locator('[data-guest-password]').fill(crypto.randomUUID());
+      await page.locator('[data-payment-method="demo_instant"]').click();
+      const created = page.waitForResponse(
+        (r) => r.url() === origin + '/api/orders' && r.request().method() === 'POST'
+      );
+      await page.locator('[data-guest-submit]').click();
+      const paid = await created;
+      assert.equal(paid.status(), 200);
+      const { id } = await paid.json();
+      await page.waitForURL(/\/orders(?:\?|$)/);
+      const button = page.locator(`[data-guest-orders] [data-guest-action="${action}"]`).first();
+      await expect(button).toBeVisible({ timeout: 18000 });
+      await page.reload();
+      await expect(button).toBeVisible({ timeout: 18000 });
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('accthub.store.session')), null);
+      await shot('guest-orders');
+      page.once('dialog', (dialog) => dialog.accept());
+      const finish = page.waitForResponse((r) => r.url() === `${origin}/api/orders/${id}/${action}`);
+      await button.click();
+      const finished = await finish;
+      assert.equal(finished.status(), 200);
+      assert.equal((await finished.json()).state, action === 'claim' ? 'claimed' : 'refunded');
+      await page.waitForLoadState('networkidle');
+    }
+    console.log('游客模拟付款、刷新查单、退款与领取通过');
     await visit('/?tenant=studio', 'agent-store');
     for (const role of ['admin', 'agent', 'member']) {
       await page.evaluate(() => sessionStorage.clear());

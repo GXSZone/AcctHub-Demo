@@ -1,7 +1,7 @@
-diff --git b/apps/web/classic/shared/constants/enums.ts a/apps/web/classic/shared/constants/enums.ts
+diff --git a/apps/web/classic/shared/constants/enums.ts b/apps/web/classic/shared/constants/enums.ts
 index 0ae94cc..60d7dde 100644
---- b/apps/web/classic/shared/constants/enums.ts
-+++ a/apps/web/classic/shared/constants/enums.ts
+--- a/apps/web/classic/shared/constants/enums.ts
++++ b/apps/web/classic/shared/constants/enums.ts
 @@ -60,7 +60,13 @@ export type FulfillmentMode = (typeof FULFILLMENT_MODES)[number];
  export const ROUTING_STRATEGIES = ['priority', 'lowest_cost'] as const;
  export type RoutingStrategy = (typeof ROUTING_STRATEGIES)[number];
@@ -36,10 +36,10 @@ index 0ae94cc..60d7dde 100644
  export const UPSTREAM_ORDER_STATUSES = [
    'none',
    'pending',
-diff --git b/apps/web/classic/shared/constants/error-codes.ts a/apps/web/classic/shared/constants/error-codes.ts
+diff --git a/apps/web/classic/shared/constants/error-codes.ts b/apps/web/classic/shared/constants/error-codes.ts
 index fa03acf..d16e823 100644
---- b/apps/web/classic/shared/constants/error-codes.ts
-+++ a/apps/web/classic/shared/constants/error-codes.ts
+--- a/apps/web/classic/shared/constants/error-codes.ts
++++ b/apps/web/classic/shared/constants/error-codes.ts
 @@ -19,6 +19,7 @@ export const ERROR_CODES = {
    BELOW_COST_MARGIN: 'BELOW_COST_MARGIN',
    TIER_DISCOUNT_CAUSES_LOSS: 'TIER_DISCOUNT_CAUSES_LOSS',
@@ -71,10 +71,10 @@ index fa03acf..d16e823 100644
  };
  
  export type ErrorLang = 'zh' | SupportedLocale;
-diff --git b/apps/web/classic/shared/constants/error-patterns.contracts.ts a/apps/web/classic/shared/constants/error-patterns.contracts.ts
+diff --git a/apps/web/classic/shared/constants/error-patterns.contracts.ts b/apps/web/classic/shared/constants/error-patterns.contracts.ts
 index e1c59a7..f7b18ed 100644
---- b/apps/web/classic/shared/constants/error-patterns.contracts.ts
-+++ a/apps/web/classic/shared/constants/error-patterns.contracts.ts
+--- a/apps/web/classic/shared/constants/error-patterns.contracts.ts
++++ b/apps/web/classic/shared/constants/error-patterns.contracts.ts
 @@ -150,7 +150,22 @@ const STATIC_CONTRACT_RULES: ReadonlyArray<readonly [RegExp, string, string, str
      '最低注文額および上限額は 0 未満にできません。',
      '최소 기준 금액과 건당 한도는 0보다 작을 수 없습니다.',
@@ -99,10 +99,10 @@ index e1c59a7..f7b18ed 100644
    [
      /^(?:商品)?标题不能为空$/,
      '标题不能为空',
-diff --git b/apps/web/classic/shared/contracts/account.contract.ts a/apps/web/classic/shared/contracts/account.contract.ts
+diff --git a/apps/web/classic/shared/contracts/account.contract.ts b/apps/web/classic/shared/contracts/account.contract.ts
 index ab11ec9..e9124dd 100644
---- b/apps/web/classic/shared/contracts/account.contract.ts
-+++ a/apps/web/classic/shared/contracts/account.contract.ts
+--- a/apps/web/classic/shared/contracts/account.contract.ts
++++ b/apps/web/classic/shared/contracts/account.contract.ts
 @@ -12,6 +12,15 @@ export const accountRechargeIntentSchema = z.object({
    }),
  });
@@ -149,10 +149,10 @@ index ab11ec9..e9124dd 100644
  export type LookupOrdersInput = z.infer<typeof lookupOrdersInputSchema>;
  
  /** 会员站内钱包流水只读 DTO */
-diff --git b/apps/web/classic/shared/contracts/auth.contract.ts a/apps/web/classic/shared/contracts/auth.contract.ts
+diff --git a/apps/web/classic/shared/contracts/auth.contract.ts b/apps/web/classic/shared/contracts/auth.contract.ts
 index b217a1f..4b65760 100644
---- b/apps/web/classic/shared/contracts/auth.contract.ts
-+++ a/apps/web/classic/shared/contracts/auth.contract.ts
+--- a/apps/web/classic/shared/contracts/auth.contract.ts
++++ b/apps/web/classic/shared/contracts/auth.contract.ts
 @@ -24,6 +24,14 @@ export const changePasswordInputSchema = z.object({
    totp_code: z.string().trim().max(12).optional(),
  });
@@ -174,10 +174,10 @@ index b217a1f..4b65760 100644
  export type ChangePasswordInput = z.infer<typeof changePasswordInputSchema>;
 +export type TopupDemoInput = z.infer<typeof topupDemoInputSchema>;
  export type AuthUserDto = z.infer<typeof authUserSchema>;
-diff --git b/apps/web/classic/shared/contracts/upstream.contract.ts a/apps/web/classic/shared/contracts/upstream.contract.ts
+diff --git a/apps/web/classic/shared/contracts/upstream.contract.ts b/apps/web/classic/shared/contracts/upstream.contract.ts
 index 2227e28..666a780 100644
---- b/apps/web/classic/shared/contracts/upstream.contract.ts
-+++ a/apps/web/classic/shared/contracts/upstream.contract.ts
+--- a/apps/web/classic/shared/contracts/upstream.contract.ts
++++ b/apps/web/classic/shared/contracts/upstream.contract.ts
 @@ -5,6 +5,7 @@ import {
    UPSTREAM_ADAPTER_TYPES,
    UPSTREAM_AUTH_MODES,
@@ -210,10 +210,10 @@ index 2227e28..666a780 100644
 +  sandbox_mode?: 'normal' | 'always_fail' | 'always_async' | 'always_timeout' | string;
    status?: UpstreamSourceStatus;
  }
-diff --git b/apps/web/classic/shared/domain/payment-plugin-settings.ts a/apps/web/classic/shared/domain/payment-plugin-settings.ts
+diff --git a/apps/web/classic/shared/domain/payment-plugin-settings.ts b/apps/web/classic/shared/domain/payment-plugin-settings.ts
 index 399d97e..9bc6bd9 100644
---- b/apps/web/classic/shared/domain/payment-plugin-settings.ts
-+++ a/apps/web/classic/shared/domain/payment-plugin-settings.ts
+--- a/apps/web/classic/shared/domain/payment-plugin-settings.ts
++++ b/apps/web/classic/shared/domain/payment-plugin-settings.ts
 @@ -20,7 +20,7 @@ export function parseMinTopupAmount(configJson?: string | null): number {
    }
  }
@@ -231,10 +231,10 @@ index 399d97e..9bc6bd9 100644
    balance: ['min_topup', 'cdk_purchase_url', 'cdk_purchase_label'],
    epay: ['api_url', 'pid', 'pay_type', 'fee_rate_pct'],
    stripe: ['publishable_key', 'currency', 'usd_cny_rate', 'hkd_cny_rate', 'auto_fx', 'fee_rate_pct'],
-diff --git b/apps/web/classic/src/App.tsx a/apps/web/classic/src/App.tsx
+diff --git a/apps/web/classic/src/App.tsx b/apps/web/classic/src/App.tsx
 index 3358bda..4c99d08 100644
---- b/apps/web/classic/src/App.tsx
-+++ a/apps/web/classic/src/App.tsx
+--- a/apps/web/classic/src/App.tsx
++++ b/apps/web/classic/src/App.tsx
 @@ -25,6 +25,8 @@ import {
    TwoFactorPage,
    WelcomePopupModal,
@@ -269,10 +269,10 @@ index 3358bda..4c99d08 100644
                  <Routes>
                    <Route
                      path="/"
-diff --git b/apps/web/classic/src/api/admin.api.ts a/apps/web/classic/src/api/admin.api.ts
+diff --git a/apps/web/classic/src/api/admin.api.ts b/apps/web/classic/src/api/admin.api.ts
 index 01bd0a2..8e1e02c 100644
---- b/apps/web/classic/src/api/admin.api.ts
-+++ a/apps/web/classic/src/api/admin.api.ts
+--- a/apps/web/classic/src/api/admin.api.ts
++++ b/apps/web/classic/src/api/admin.api.ts
 @@ -40,7 +40,7 @@ export const adminApi = {
  
    financeReconciliation,
@@ -282,10 +282,10 @@ index 01bd0a2..8e1e02c 100644
      settings.downline_popup_version && Object.keys(settings).every((k) => k.startsWith('downline_popup_'))
        ? publishPopup(session(), settings)
        : savePresentation(session(), settings),
-diff --git b/apps/web/classic/src/api/agent.api.ts a/apps/web/classic/src/api/agent.api.ts
+diff --git a/apps/web/classic/src/api/agent.api.ts b/apps/web/classic/src/api/agent.api.ts
 index b47fd1a..7352a5f 100644
---- b/apps/web/classic/src/api/agent.api.ts
-+++ a/apps/web/classic/src/api/agent.api.ts
+--- a/apps/web/classic/src/api/agent.api.ts
++++ b/apps/web/classic/src/api/agent.api.ts
 @@ -13,8 +13,17 @@ import { supportApi } from './support.api';
  
  import { z } from 'zod';
@@ -603,10 +603,10 @@ index b47fd1a..7352a5f 100644
  
    escalateTicket: (id: number, note?: string) =>
      api(
-diff --git b/apps/web/classic/src/api/articles.ts a/apps/web/classic/src/api/articles.ts
+diff --git a/apps/web/classic/src/api/articles.ts b/apps/web/classic/src/api/articles.ts
 index 0bb43e0..0901af5 100644
---- b/apps/web/classic/src/api/articles.ts
-+++ a/apps/web/classic/src/api/articles.ts
+--- a/apps/web/classic/src/api/articles.ts
++++ b/apps/web/classic/src/api/articles.ts
 @@ -38,7 +38,11 @@ subscribeAuthChanges(() => drafts.clear());
  export async function content(admin = false, signal?: AbortSignal, branchToken?: () => string) {
    const token = branchToken?.();
@@ -620,10 +620,10 @@ index 0bb43e0..0901af5 100644
    const rows = await api(
      z.array(article),
      admin ? (token ?? session()) : '',
-diff --git b/apps/web/classic/src/api/auth.api.ts a/apps/web/classic/src/api/auth.api.ts
+diff --git a/apps/web/classic/src/api/auth.api.ts b/apps/web/classic/src/api/auth.api.ts
 index e332abc..7761c49 100644
---- b/apps/web/classic/src/api/auth.api.ts
-+++ a/apps/web/classic/src/api/auth.api.ts
+--- a/apps/web/classic/src/api/auth.api.ts
++++ b/apps/web/classic/src/api/auth.api.ts
 @@ -21,15 +21,18 @@ export const authApi = {
        invite: invite || undefined,
      }),
@@ -643,10 +643,10 @@ index e332abc..7761c49 100644
      const { token } = await api(z.object({ token: z.string() }), '', '/auth/sso/exchange', {
        method: 'POST',
        body: JSON.stringify({ ticket }),
-diff --git b/apps/web/classic/src/api/connectors.ts a/apps/web/classic/src/api/connectors.ts
+diff --git a/apps/web/classic/src/api/connectors.ts b/apps/web/classic/src/api/connectors.ts
 index 15e5130..b5630db 100644
---- b/apps/web/classic/src/api/connectors.ts
-+++ a/apps/web/classic/src/api/connectors.ts
+--- a/apps/web/classic/src/api/connectors.ts
++++ b/apps/web/classic/src/api/connectors.ts
 @@ -3,12 +3,18 @@ import { api } from '../../../shop';
  import { AI_PROVIDERS, BUSINESS_WEBHOOK_EVENTS, MAIL_PROVIDERS } from '../../shared/constants/enums';
  import { session } from './orders.api';
@@ -674,39 +674,42 @@ index 15e5130..b5630db 100644
    const data = await api(
      z.object({
        status: z.string(),
-diff --git b/apps/web/classic/src/api/direct-payment.ts a/apps/web/classic/src/api/direct-payment.ts
-index 82460e8..40c1415 100644
---- b/apps/web/classic/src/api/direct-payment.ts
-+++ a/apps/web/classic/src/api/direct-payment.ts
+diff --git a/apps/web/classic/src/api/direct-payment.ts b/apps/web/classic/src/api/direct-payment.ts
+index 8bd5b4c..b9b1040 100644
+--- a/apps/web/classic/src/api/direct-payment.ts
++++ b/apps/web/classic/src/api/direct-payment.ts
 @@ -36,7 +36,7 @@ function method(name: string): Method {
    return z.enum(['TRC20', 'ERC20', 'BEP20']).parse(name.slice(5).toUpperCase());
  }
  export async function startCheckout(token: string, command: BuyCommand, name: string) {
 -  const selected = channel.parse(name);
 +  const selected = channel.parse(__ACCTHUB_SANDBOX__ ? 'alipay' : name);
-   const [type, variant] = selected.split('_');
-   const provider = source.parse(type);
-   const network = method(selected);
-@@ -55,11 +55,13 @@ export async function startCheckout(token: string, command: BuyCommand, name: st
+   if (selected === 'stripe' && BigInt(command.expectedCents) < 500n) throw new Error('INVALID');
+   const held = await api(checkout, token, '/checkout', post(command));
+   if (
+@@ -59,14 +59,13 @@ async function payHeld(token: string, held: z.infer<typeof checkout>, selected:
      provider === 'usdt' ? network : variant
    );
    if (request.cents !== held.expectedCents) throw new Error('CONFLICT');
--  const receipt: import('./recharge.api').Receipt = await recharge({
--    ...request,
--    method: network,
--    channel: variant === 'wxpay' ? 'wxpay' : 'alipay',
--  });
+-  const receipt: import('./recharge.api').Receipt = await recharge(
+-    {
+-      ...request,
+-      method: network,
+-      channel: variant === 'wxpay' ? 'wxpay' : 'alipay',
+-    },
+-    token
+-  );
 +  const receipt: import('./recharge.api').Receipt = __ACCTHUB_SANDBOX__
 +    ? { id: request.requestId, method: network, cents: request.cents, state: 'pending' }
 +    : await recharge({
 +        ...request,
 +        method: network,
 +        channel: variant === 'wxpay' ? 'wxpay' : 'alipay',
-+      });
++      },token);
    const amount = Number(request.cents) / 100;
    const intent: PaymentIntentInfo = {
      intent_no: request.requestId,
-@@ -77,7 +79,7 @@ export async function startCheckout(token: string, command: BuyCommand, name: st
+@@ -84,7 +83,7 @@ async function payHeld(token: string, held: z.infer<typeof checkout>, selected:
      contract: receipt.chain?.contract,
      required: receipt.chain?.required,
      status: 'pending',
@@ -715,10 +718,34 @@ index 82460e8..40c1415 100644
    };
    const order: OrderRecord = {
      order_no: held.requestId,
-diff --git b/apps/web/classic/src/api/http.ts a/apps/web/classic/src/api/http.ts
+diff --git a/apps/web/classic/src/api/guest-checkout.ts b/apps/web/classic/src/api/guest-checkout.ts
+index 9ed00ab..d2c2f7e 100644
+--- a/apps/web/classic/src/api/guest-checkout.ts
++++ b/apps/web/classic/src/api/guest-checkout.ts
+@@ -1,9 +1,9 @@
+ import { z } from 'zod';
+-import { type BuyCommand, command } from '../../../../../packages/contracts/store';
++import { type BuyCommand, command, order } from '../../../../../packages/contracts/store';
+ import { api } from '../../../shop';
+ import type { PaymentIntentInfo } from '../types';
+ import { startCheckout } from './direct-payment';
+-import type { CheckoutResult } from './orders.api';
++import {type CheckoutResult, record } from './orders.api';
+ import { shop } from './platform';
+ 
+ const credential = z.union([z.uuid(), z.string().regex(/^[a-f0-9]{64}$/)]);
+@@ -57,6 +57,7 @@ export function saveGuestReceipt(input: GuestReceipt): void {
+ }
+ 
+ export function guestPayment(token: string, command: BuyCommand, method: string): Promise<CheckoutResult> {
++  if (__ACCTHUB_SANDBOX__) return api(order,token,'/orders',{method:'POST',body:JSON.stringify(command)}).then(row=>({order:record(row)}));
+   return startCheckout(token, command, method);
+ }
+ 
+diff --git a/apps/web/classic/src/api/http.ts b/apps/web/classic/src/api/http.ts
 index 65a330d..cbbe21d 100644
---- b/apps/web/classic/src/api/http.ts
-+++ a/apps/web/classic/src/api/http.ts
+--- a/apps/web/classic/src/api/http.ts
++++ b/apps/web/classic/src/api/http.ts
 @@ -107,12 +107,23 @@ export function setAuthToken(token: string | null): void {
    if (getAuthToken() !== previous) announceAuthChange();
  }
@@ -743,11 +770,11 @@ index 65a330d..cbbe21d 100644
    const headers = new Headers(init.headers || {});
    if (!headers.has('Content-Type') && init.body) {
      headers.set('Content-Type', 'application/json');
-diff --git b/apps/web/classic/src/api/management.ts a/apps/web/classic/src/api/management.ts
-index 8b21b15..6437e2d 100644
---- b/apps/web/classic/src/api/management.ts
-+++ a/apps/web/classic/src/api/management.ts
-@@ -12,7 +12,7 @@ import { getAuthRevision } from './http';
+diff --git a/apps/web/classic/src/api/management.ts b/apps/web/classic/src/api/management.ts
+index 707d321..971d9ef 100644
+--- a/apps/web/classic/src/api/management.ts
++++ b/apps/web/classic/src/api/management.ts
+@@ -13,7 +13,7 @@ import { getAuthRevision } from './http';
  import { rememberNavigation } from './navigation';
  import { session } from './orders.api';
  import { directory, key, yuan } from './platform';
@@ -756,7 +783,7 @@ index 8b21b15..6437e2d 100644
  import { rememberProducts } from './product-editor';
  import { salePage } from './sales';
  
-@@ -107,7 +107,7 @@ export async function overview(signal?: AbortSignal): Promise<AdminOverview> {
+@@ -109,7 +109,7 @@ export async function overview(signal?: AbortSignal): Promise<AdminOverview> {
        ...bootstrap.settings,
        announcement_banner: config.announcement,
        ...displaySettings(settings),
@@ -765,10 +792,10 @@ index 8b21b15..6437e2d 100644
        ...popup,
        seo_title: config.seoTitle,
        seo_description: config.seoDescription,
-diff --git b/apps/web/classic/src/api/oauth.api.ts a/apps/web/classic/src/api/oauth.api.ts
+diff --git a/apps/web/classic/src/api/oauth.api.ts b/apps/web/classic/src/api/oauth.api.ts
 index fb407c9..a512fff 100644
---- b/apps/web/classic/src/api/oauth.api.ts
-+++ a/apps/web/classic/src/api/oauth.api.ts
+--- a/apps/web/classic/src/api/oauth.api.ts
++++ b/apps/web/classic/src/api/oauth.api.ts
 @@ -1,9 +1,14 @@
  import { z } from 'zod';
  import { api } from '../../../shop';
@@ -863,11 +890,11 @@ index fb407c9..a512fff 100644
      if (!payload.oidc) throw new Error('INVALID');
      const info = await call(oidc, 'oidc', payload.oidc, token);
      return { callback_base_url: info.origin, providers: [], oidc: info };
-diff --git b/apps/web/classic/src/api/orders.api.ts a/apps/web/classic/src/api/orders.api.ts
-index 25b3d10..3ea4b2d 100644
---- b/apps/web/classic/src/api/orders.api.ts
-+++ a/apps/web/classic/src/api/orders.api.ts
-@@ -136,7 +136,8 @@ export const ordersApi = {
+diff --git a/apps/web/classic/src/api/orders.api.ts b/apps/web/classic/src/api/orders.api.ts
+index c4ab0da..d367b2a 100644
+--- a/apps/web/classic/src/api/orders.api.ts
++++ b/apps/web/classic/src/api/orders.api.ts
+@@ -141,7 +141,8 @@ export const ordersApi = {
          },
          payload.payment_method
        );
@@ -877,8 +904,8 @@ index 25b3d10..3ea4b2d 100644
        return pending;
      }
      const result = await api(order, session(), '/orders', {
-@@ -190,4 +191,14 @@ export const ordersApi = {
-     const { intent } = await inspectPayment(session(), intentNo, receiptId);
+@@ -196,4 +197,14 @@ export const ordersApi = {
+     const { intent } = await inspectPayment(token, intentNo, receiptId);
      return { ok: true, status: intent.status, paid_at: intent.paid_at ?? null };
    },
 +
@@ -892,13 +919,13 @@ index 25b3d10..3ea4b2d 100644
 +      }
 +    : {}),
  };
-diff --git b/apps/web/classic/src/api/platform.ts a/apps/web/classic/src/api/platform.ts
-index 99879c9..2470398 100644
---- b/apps/web/classic/src/api/platform.ts
-+++ a/apps/web/classic/src/api/platform.ts
+diff --git a/apps/web/classic/src/api/platform.ts b/apps/web/classic/src/api/platform.ts
+index 50b8de9..8d28f5f 100644
+--- a/apps/web/classic/src/api/platform.ts
++++ b/apps/web/classic/src/api/platform.ts
 @@ -5,7 +5,25 @@ import { api } from '../../../shop';
  import type { BootstrapPayload, Product, UserProfile } from '../types';
- import { directMethods } from './direct-payment';
+ import { directMethods, methods } from './direct-payment';
  import { ApiRequestError, getAuthToken } from './http';
 +import { currentPresentation } from './presentation';
  
@@ -983,7 +1010,7 @@ index 99879c9..2470398 100644
  ) {
    const ordered = (a: { sort_order: number }, b: { sort_order: number }) => a.sort_order - b.sort_order;
    const groups: BootstrapPayload['groups'] = sections
-@@ -181,6 +210,7 @@ export function directory(
+@@ -182,6 +211,7 @@ export function directory(
        agentId: null,
        slug: null,
        brandName: presentation.brand_name || brand,
@@ -991,7 +1018,7 @@ index 99879c9..2470398 100644
        brandTagline: presentation.brand_tagline || null,
        markupPercent: 0,
        commissionRate: 0,
-@@ -202,7 +232,10 @@ export function directory(
+@@ -203,7 +233,10 @@ export function directory(
            },
          ]
        : [],
@@ -1003,7 +1030,7 @@ index 99879c9..2470398 100644
    };
    const tree: Navigation = groups.map((g) => ({
      id: g.id,
-@@ -230,6 +263,7 @@ export async function loadDirectory() {
+@@ -255,6 +288,7 @@ async function readDirectory() {
    const session = getAuthToken();
    if (session) {
      const store = await api(catalog, session, '/store');
@@ -1011,7 +1038,7 @@ index 99879c9..2470398 100644
      const { pickRules } = await import('./selection');
      const pick = await pickRules(session);
      const { slug } = await api(person, session, '/auth/me');
-@@ -263,6 +297,7 @@ export async function loadDirectory() {
+@@ -288,6 +322,7 @@ async function readDirectory() {
      result.bootstrap.payment_methods.push(...(await directMethods(session).catch(() => [])));
      return result;
    }
@@ -1019,10 +1046,10 @@ index 99879c9..2470398 100644
    const data = await api(
      z.object({
        offers: catalog.shape.offers,
-diff --git b/apps/web/classic/src/api/presentation.ts a/apps/web/classic/src/api/presentation.ts
+diff --git a/apps/web/classic/src/api/presentation.ts b/apps/web/classic/src/api/presentation.ts
 index d510712..46bfd6c 100644
---- b/apps/web/classic/src/api/presentation.ts
-+++ a/apps/web/classic/src/api/presentation.ts
+--- a/apps/web/classic/src/api/presentation.ts
++++ b/apps/web/classic/src/api/presentation.ts
 @@ -39,6 +39,14 @@ export function displaySettings(input: Record<string, string | boolean | number>
        .map(([name, value]) => [name, String(value)])
    );
@@ -1054,10 +1081,10 @@ index d510712..46bfd6c 100644
    const command = {
      type: 'brand',
      version: snapshot.site.version,
-diff --git b/apps/web/classic/src/api/recharge.api.ts a/apps/web/classic/src/api/recharge.api.ts
-index 890d6b6..b2643b9 100644
---- b/apps/web/classic/src/api/recharge.api.ts
-+++ a/apps/web/classic/src/api/recharge.api.ts
+diff --git a/apps/web/classic/src/api/recharge.api.ts b/apps/web/classic/src/api/recharge.api.ts
+index 880de12..9af8629 100644
+--- a/apps/web/classic/src/api/recharge.api.ts
++++ b/apps/web/classic/src/api/recharge.api.ts
 @@ -59,7 +59,14 @@ export async function rechargeHistory(signal?: AbortSignal) {
    const methods: Method[] = [];
    const items: Receipt[] = [];
@@ -1074,8 +1101,8 @@ index 890d6b6..b2643b9 100644
    for (const method of fiat.options) {
      const result = await api(history, token, gateway[method], { signal }).catch(() => null);
      if (!result) {
-@@ -83,7 +90,17 @@ export async function recharge(input: RechargeInput): Promise<Receipt> {
-   const token = session();
+@@ -82,7 +89,17 @@ export async function rechargeHistory(signal?: AbortSignal) {
+ export async function recharge(input: RechargeInput, token = session()): Promise<Receipt> {
    const { method, requestId, cents, channel } = input;
    const command = { cents, requestId };
 -
@@ -1093,19 +1120,18 @@ index 890d6b6..b2643b9 100644
    if (method === 'Stripe') {
      const created = await api(z.object({ id: z.uuid(), url: stripeUrl }), token, '/topups', post(command));
      return { ...created, method, cents, state: 'pending' };
-@@ -107,7 +124,7 @@ export async function recharge(input: RechargeInput): Promise<Receipt> {
- 
- export async function currentReceipt(item: Receipt, manual = false, signal?: AbortSignal): Promise<Receipt> {
-   const token = session();
--
+@@ -110,6 +127,7 @@ export async function currentReceipt(
+   signal?: AbortSignal,
+   token = session()
+ ): Promise<Receipt> {
 +  if (__ACCTHUB_SANDBOX__) return item;
    if (item.chain) {
      const result = await api(chains, token, '/usdt', { signal });
      const row = result.items.find(
-diff --git b/apps/web/classic/src/api/recharge.test.ts a/apps/web/classic/src/api/recharge.test.ts
+diff --git a/apps/web/classic/src/api/recharge.test.ts b/apps/web/classic/src/api/recharge.test.ts
 index a06f836..9e01b92 100644
---- b/apps/web/classic/src/api/recharge.test.ts
-+++ a/apps/web/classic/src/api/recharge.test.ts
+--- a/apps/web/classic/src/api/recharge.test.ts
++++ b/apps/web/classic/src/api/recharge.test.ts
 @@ -15,6 +15,7 @@ const create = (method: RechargeInput['method']): RechargeInput => ({
    channel: 'alipay',
  });
@@ -1130,11 +1156,11 @@ index a06f836..9e01b92 100644
  it('商品直接支付先锁价，核单后按支付分配结果区分履约与待退款', async () => {
    const sku = crypto.randomUUID(),
      id = crypto.randomUUID(),
-diff --git b/apps/web/classic/src/api/storefront.api.ts a/apps/web/classic/src/api/storefront.api.ts
-index 645b771..72cd259 100644
---- b/apps/web/classic/src/api/storefront.api.ts
-+++ a/apps/web/classic/src/api/storefront.api.ts
-@@ -35,7 +35,8 @@ async function quote(id: number | undefined, code: string, signal?: AbortSignal)
+diff --git a/apps/web/classic/src/api/storefront.api.ts b/apps/web/classic/src/api/storefront.api.ts
+index 02dcef6..bd23961 100644
+--- a/apps/web/classic/src/api/storefront.api.ts
++++ b/apps/web/classic/src/api/storefront.api.ts
+@@ -37,7 +37,8 @@ async function quote(id: number | undefined, code: string, signal?: AbortSignal)
  export const storefrontApi = {
    bootstrap: async (_bypassCache = false) => {
      const { bootstrap } = await loadDirectory();
@@ -1144,7 +1170,7 @@ index 645b771..72cd259 100644
      return bootstrap;
    },
    listProducts: async ({ category, q, tag }: { category?: string; q?: string; tag?: string }) => {
-@@ -115,7 +116,7 @@ export const storefrontApi = {
+@@ -117,7 +118,7 @@ export const storefrontApi = {
      return { prompt, reasoning: '', items: items.filter((_, index) => matches(offers[index])) };
    },
    getHelp: async (): Promise<{ articles: HelpArticle[] }> => ({
@@ -1153,10 +1179,10 @@ index 645b771..72cd259 100644
    }),
  
    validateCoupon: async (
-diff --git b/apps/web/classic/src/api/support.api.ts a/apps/web/classic/src/api/support.api.ts
+diff --git a/apps/web/classic/src/api/support.api.ts b/apps/web/classic/src/api/support.api.ts
 index 5494901..59587a5 100644
---- b/apps/web/classic/src/api/support.api.ts
-+++ a/apps/web/classic/src/api/support.api.ts
+--- a/apps/web/classic/src/api/support.api.ts
++++ b/apps/web/classic/src/api/support.api.ts
 @@ -218,7 +218,12 @@ export const supportApi = {
    async adminDetail(id: number) {
      const data = await get(id);
@@ -1171,10 +1197,10 @@ index 5494901..59587a5 100644
        const { info, mailStatus } = await api(
          z.object({
            mailStatus: z.string().nullable(),
-diff --git b/apps/web/classic/src/api/tenant-agent.api.ts a/apps/web/classic/src/api/tenant-agent.api.ts
-index fccab20..2b65089 100644
---- b/apps/web/classic/src/api/tenant-agent.api.ts
-+++ a/apps/web/classic/src/api/tenant-agent.api.ts
+diff --git a/apps/web/classic/src/api/tenant-agent.api.ts b/apps/web/classic/src/api/tenant-agent.api.ts
+index 77914d7..778659a 100644
+--- a/apps/web/classic/src/api/tenant-agent.api.ts
++++ b/apps/web/classic/src/api/tenant-agent.api.ts
 @@ -10,6 +10,7 @@ import { bindDomain, changeDomain, domains, listPlugins, savePlugin } from './go
  
  import type { BundleItemDto } from '../../shared/index';
@@ -1433,10 +1459,10 @@ index fccab20..2b65089 100644
 +    }>(`/api/agent/members?${sp.toString()}`);
    },
  };
-diff --git b/apps/web/classic/src/api/upstream-console.ts a/apps/web/classic/src/api/upstream-console.ts
+diff --git a/apps/web/classic/src/api/upstream-console.ts b/apps/web/classic/src/api/upstream-console.ts
 index 127f397..c95b53d 100644
---- b/apps/web/classic/src/api/upstream-console.ts
-+++ a/apps/web/classic/src/api/upstream-console.ts
+--- a/apps/web/classic/src/api/upstream-console.ts
++++ b/apps/web/classic/src/api/upstream-console.ts
 @@ -273,6 +273,7 @@ export async function directory(): Promise<Directory> {
          auto_republish_on_restock: 0,
          auto_sync_enabled: 0,
@@ -1445,10 +1471,10 @@ index 127f397..c95b53d 100644
          last_sync_at: last?.at ?? null,
          last_sync_status: last ? (last.succeeded ? 'success' : 'failed') : null,
          last_sync_message: null,
-diff --git b/apps/web/classic/src/components/AsyncCashierModal.tsx a/apps/web/classic/src/components/AsyncCashierModal.tsx
-index 4b5cb08..b2c4c55 100644
---- b/apps/web/classic/src/components/AsyncCashierModal.tsx
-+++ a/apps/web/classic/src/components/AsyncCashierModal.tsx
+diff --git a/apps/web/classic/src/components/AsyncCashierModal.tsx b/apps/web/classic/src/components/AsyncCashierModal.tsx
+index b1ea705..479d54c 100644
+--- a/apps/web/classic/src/components/AsyncCashierModal.tsx
++++ b/apps/web/classic/src/components/AsyncCashierModal.tsx
 @@ -1,5 +1,15 @@
  import { useMutation } from '@tanstack/react-query';
 -import { Check, CheckCircle2, Clock, Copy, ExternalLink, Loader2, RefreshCw, X } from 'lucide-react';
@@ -1475,24 +1501,24 @@ index 4b5cb08..b2c4c55 100644
  import {
    hasTerminalOrderFailure,
    isOrderAwaitingDelivery,
-@@ -79,7 +89,7 @@ export function resolveMatchedCashierQueryData<
+@@ -80,7 +90,7 @@ export function resolveMatchedCashierQueryData<
  }
  
  /**
 - * 统一异步支付收银台弹窗（支持 易支付 / Stripe / USDT TRC20 扫码、跳转、自动轮询）
 + * 统一异步支付收银台弹窗（支持 易支付 / Stripe / USDT TRC20 扫码、跳转、自动轮询与沙盒联调模拟）
   */
- export function AsyncCashierModal({ intent, onClose, onTerminalClose, onPaid }: AsyncCashierModalProps) {
-   const m = useCommonModalsI18n();
-@@ -90,6 +100,7 @@ export function AsyncCashierModal({ intent, onClose, onTerminalClose, onPaid }:
+ export function AsyncCashierModal({
+   guestToken,
+@@ -97,6 +107,7 @@ export function AsyncCashierModal({
    const closingRef = useRef(false);
-   const query = usePaymentIntentQuery(intent);
-   const checkPaymentMutation = useCheckPaymentIntentMutation();
+   const query = usePaymentIntentQuery(intent, guestToken);
+   const checkPaymentMutation = useCheckPaymentIntentMutation(guestToken);
 +  const simulateSandboxMutation = useSimulateSandboxPayMutation();
    const matchedQueryData = resolveMatchedCashierQueryData(intent, query.data);
    const { locale } = useI18n();
    const words = {
-@@ -119,11 +130,14 @@ export function AsyncCashierModal({ intent, onClose, onTerminalClose, onPaid }:
+@@ -126,11 +137,14 @@ export function AsyncCashierModal({
    const notifiedIntent = useRef<string | null>(null);
    const [qrDataUrl, setQrDataUrl] = useState<string>('');
    const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -1509,7 +1535,7 @@ index 4b5cb08..b2c4c55 100644
    const shouldRetireRef = useRef(false);
    shouldRetireRef.current = shouldRetireCheckoutProofOnCashierClose(liveIntent, matchedQueryData?.order);
  
-@@ -170,6 +184,7 @@ export function AsyncCashierModal({ intent, onClose, onTerminalClose, onPaid }:
+@@ -177,6 +191,7 @@ export function AsyncCashierModal({
      closingRef.current = false;
      setActiveAction(null);
      checkResetRef.current();
@@ -1517,7 +1543,7 @@ index 4b5cb08..b2c4c55 100644
      if (copyTimerRef.current !== null) {
        window.clearTimeout(copyTimerRef.current);
        copyTimerRef.current = null;
-@@ -215,6 +230,7 @@ export function AsyncCashierModal({ intent, onClose, onTerminalClose, onPaid }:
+@@ -222,6 +237,7 @@ export function AsyncCashierModal({
      actionBusyRef.current = false;
      setActiveAction(null);
      checkResetRef.current();
@@ -1525,7 +1551,7 @@ index 4b5cb08..b2c4c55 100644
      const closeIntentNo = latestIntentNoRef.current;
      const closeSeq = actionSeqRef.current;
      const retireOnClose = shouldRetireRef.current;
-@@ -298,6 +314,30 @@ export function AsyncCashierModal({ intent, onClose, onTerminalClose, onPaid }:
+@@ -305,6 +321,30 @@ export function AsyncCashierModal({
      }
    };
  
@@ -1556,7 +1582,7 @@ index 4b5cb08..b2c4c55 100644
    return (
      <dialog
        ref={dialogRef}
-@@ -553,6 +593,23 @@ export function AsyncCashierModal({ intent, onClose, onTerminalClose, onPaid }:
+@@ -560,6 +600,23 @@ export function AsyncCashierModal({
                  )}
                  {m.cshCheckBtn}
                </button>
@@ -1580,10 +1606,10 @@ index 4b5cb08..b2c4c55 100644
              </div>
            </div>
          )}
-diff --git b/apps/web/classic/src/components/AuthModal.tsx a/apps/web/classic/src/components/AuthModal.tsx
+diff --git a/apps/web/classic/src/components/AuthModal.tsx b/apps/web/classic/src/components/AuthModal.tsx
 index 3ba5eda..b711a0b 100644
---- b/apps/web/classic/src/components/AuthModal.tsx
-+++ a/apps/web/classic/src/components/AuthModal.tsx
+--- a/apps/web/classic/src/components/AuthModal.tsx
++++ b/apps/web/classic/src/components/AuthModal.tsx
 @@ -3,6 +3,7 @@ import type React from 'react';
  import { useEffect, useRef, useState } from 'react';
  import { authApi } from '../api/auth.api';
@@ -1667,10 +1693,10 @@ index 3ba5eda..b711a0b 100644
          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
            {mode === 'register' && (
              <div>
-diff --git b/apps/web/classic/src/features/account/AccountRechargeTab.tsx a/apps/web/classic/src/features/account/AccountRechargeTab.tsx
+diff --git a/apps/web/classic/src/features/account/AccountRechargeTab.tsx b/apps/web/classic/src/features/account/AccountRechargeTab.tsx
 index 2b6bc14..40c17ae 100644
---- b/apps/web/classic/src/features/account/AccountRechargeTab.tsx
-+++ a/apps/web/classic/src/features/account/AccountRechargeTab.tsx
+--- a/apps/web/classic/src/features/account/AccountRechargeTab.tsx
++++ b/apps/web/classic/src/features/account/AccountRechargeTab.tsx
 @@ -39,8 +39,8 @@ export function AccountRechargeTab({
    const invalidateAccount = useInvalidateAccount();
    const rechargeIntent = useAccountRechargeIntentMutation();
@@ -1691,10 +1717,22 @@ index 2b6bc14..40c17ae 100644
              <select
                aria-label="Epay"
                className="acct-input"
-diff --git b/apps/web/classic/src/features/admin-upstream/UpstreamBindSkuCard.tsx a/apps/web/classic/src/features/admin-upstream/UpstreamBindSkuCard.tsx
+diff --git a/apps/web/classic/src/features/admin/AdminPaymentsTab.tsx b/apps/web/classic/src/features/admin/AdminPaymentsTab.tsx
+index c255a90..22d5843 100644
+--- a/apps/web/classic/src/features/admin/AdminPaymentsTab.tsx
++++ b/apps/web/classic/src/features/admin/AdminPaymentsTab.tsx
+@@ -261,6 +261,7 @@ function getPaymentFieldLabel(key: string, ac: ReturnType<typeof useAdminCoreI18
+     cdk_purchase_url: ac.payFieldCdkPurchaseUrl,
+     cdk_purchase_label: ac.payFieldCdkPurchaseLabel,
+     mode: ac.payFieldMode,
++    channels: ac.payFieldChannels,
+     api_url: ac.payFieldApiUrl,
+     pid: ac.payFieldPid,
+     pay_type: ac.payFieldPayType,
+diff --git a/apps/web/classic/src/features/admin-upstream/UpstreamBindSkuCard.tsx b/apps/web/classic/src/features/admin-upstream/UpstreamBindSkuCard.tsx
 index 11414c0..6519eaa 100644
---- b/apps/web/classic/src/features/admin-upstream/UpstreamBindSkuCard.tsx
-+++ a/apps/web/classic/src/features/admin-upstream/UpstreamBindSkuCard.tsx
+--- a/apps/web/classic/src/features/admin-upstream/UpstreamBindSkuCard.tsx
++++ b/apps/web/classic/src/features/admin-upstream/UpstreamBindSkuCard.tsx
 @@ -147,7 +147,7 @@ export function UpstreamBindSkuCard({
            {item.raw_specs && item.raw_specs.length > 0 ? (
              <select
@@ -1722,10 +1760,10 @@ index 11414c0..6519eaa 100644
              value={strategy}
              onChange={(e) => setStrategy(e.target.value as 'priority' | 'lowest_cost')}
              className="acct-input text-xs"
-diff --git b/apps/web/classic/src/features/admin-upstream/UpstreamBindingsTable.tsx a/apps/web/classic/src/features/admin-upstream/UpstreamBindingsTable.tsx
+diff --git a/apps/web/classic/src/features/admin-upstream/UpstreamBindingsTable.tsx b/apps/web/classic/src/features/admin-upstream/UpstreamBindingsTable.tsx
 index 19adfdc..3f58664 100644
---- b/apps/web/classic/src/features/admin-upstream/UpstreamBindingsTable.tsx
-+++ a/apps/web/classic/src/features/admin-upstream/UpstreamBindingsTable.tsx
+--- a/apps/web/classic/src/features/admin-upstream/UpstreamBindingsTable.tsx
++++ b/apps/web/classic/src/features/admin-upstream/UpstreamBindingsTable.tsx
 @@ -178,7 +178,7 @@ export function UpstreamBindingsTable({
                        <select
                          aria-label={au.bindModeLabel}
@@ -1744,10 +1782,10 @@ index 19adfdc..3f58664 100644
                          onChange={(e) => {
                            const nextStrategy = e.target.value as 'priority' | 'lowest_cost';
                            void runBindingAction(b.id, async () => {
-diff --git b/apps/web/classic/src/features/admin-upstream/UpstreamDrawerConnectionTab.tsx a/apps/web/classic/src/features/admin-upstream/UpstreamDrawerConnectionTab.tsx
+diff --git a/apps/web/classic/src/features/admin-upstream/UpstreamDrawerConnectionTab.tsx b/apps/web/classic/src/features/admin-upstream/UpstreamDrawerConnectionTab.tsx
 index 96f5e35..27d9273 100644
---- b/apps/web/classic/src/features/admin-upstream/UpstreamDrawerConnectionTab.tsx
-+++ a/apps/web/classic/src/features/admin-upstream/UpstreamDrawerConnectionTab.tsx
+--- a/apps/web/classic/src/features/admin-upstream/UpstreamDrawerConnectionTab.tsx
++++ b/apps/web/classic/src/features/admin-upstream/UpstreamDrawerConnectionTab.tsx
 @@ -1,5 +1,5 @@
  /**
 - * 上游配置抽屉 Tab 1：连接鉴权、签名算法、固定 IP 中继代理
@@ -1796,10 +1834,10 @@ index 96f5e35..27d9273 100644
      </div>
    );
  }
-diff --git b/apps/web/classic/src/features/admin-upstream/UpstreamItemsTable.tsx a/apps/web/classic/src/features/admin-upstream/UpstreamItemsTable.tsx
+diff --git a/apps/web/classic/src/features/admin-upstream/UpstreamItemsTable.tsx b/apps/web/classic/src/features/admin-upstream/UpstreamItemsTable.tsx
 index 9b0e5ef..6ed7083 100644
---- b/apps/web/classic/src/features/admin-upstream/UpstreamItemsTable.tsx
-+++ a/apps/web/classic/src/features/admin-upstream/UpstreamItemsTable.tsx
+--- a/apps/web/classic/src/features/admin-upstream/UpstreamItemsTable.tsx
++++ b/apps/web/classic/src/features/admin-upstream/UpstreamItemsTable.tsx
 @@ -273,7 +273,7 @@ export const UpstreamItemsTable = memo(function UpstreamItemsTable({
                        <td className="py-2.5 pr-3 whitespace-nowrap">
                          <button
@@ -1809,10 +1847,10 @@ index 9b0e5ef..6ed7083 100644
                            onClick={() =>
                              void handleItemUpdate(
                                item,
-diff --git b/apps/web/classic/src/features/admin-upstream/UpstreamSourceDrawer.tsx a/apps/web/classic/src/features/admin-upstream/UpstreamSourceDrawer.tsx
+diff --git a/apps/web/classic/src/features/admin-upstream/UpstreamSourceDrawer.tsx b/apps/web/classic/src/features/admin-upstream/UpstreamSourceDrawer.tsx
 index 8dbb736..bfd2dd7 100644
---- b/apps/web/classic/src/features/admin-upstream/UpstreamSourceDrawer.tsx
-+++ a/apps/web/classic/src/features/admin-upstream/UpstreamSourceDrawer.tsx
+--- a/apps/web/classic/src/features/admin-upstream/UpstreamSourceDrawer.tsx
++++ b/apps/web/classic/src/features/admin-upstream/UpstreamSourceDrawer.tsx
 @@ -16,6 +16,7 @@ import {
    useSyncUpstreamSourceMutation,
    useUpdateUpstreamSourceMutation,
@@ -1908,10 +1946,10 @@ index 8dbb736..bfd2dd7 100644
              onClick={() => void persistSource(true)}
              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer"
              style={{ backgroundColor: 'var(--accent)', color: '#FAF9F5' }}
-diff --git b/apps/web/classic/src/features/admin-upstream/UpstreamSourcesTab.tsx a/apps/web/classic/src/features/admin-upstream/UpstreamSourcesTab.tsx
+diff --git a/apps/web/classic/src/features/admin-upstream/UpstreamSourcesTab.tsx b/apps/web/classic/src/features/admin-upstream/UpstreamSourcesTab.tsx
 index 2305386..de0ac00 100644
---- b/apps/web/classic/src/features/admin-upstream/UpstreamSourcesTab.tsx
-+++ a/apps/web/classic/src/features/admin-upstream/UpstreamSourcesTab.tsx
+--- a/apps/web/classic/src/features/admin-upstream/UpstreamSourcesTab.tsx
++++ b/apps/web/classic/src/features/admin-upstream/UpstreamSourcesTab.tsx
 @@ -2,7 +2,19 @@
   * 上游货源池卡片网格、余额监控与契约测试预览视图
   */
@@ -2029,10 +2067,10 @@ index 2305386..de0ac00 100644
                </div>
  
                <div
-diff --git b/apps/web/classic/src/features/admin-upstream/upstream-constants.ts a/apps/web/classic/src/features/admin-upstream/upstream-constants.ts
+diff --git a/apps/web/classic/src/features/admin-upstream/upstream-constants.ts b/apps/web/classic/src/features/admin-upstream/upstream-constants.ts
 index d7753b8..3aeaefa 100644
---- b/apps/web/classic/src/features/admin-upstream/upstream-constants.ts
-+++ a/apps/web/classic/src/features/admin-upstream/upstream-constants.ts
+--- a/apps/web/classic/src/features/admin-upstream/upstream-constants.ts
++++ b/apps/web/classic/src/features/admin-upstream/upstream-constants.ts
 @@ -10,7 +10,17 @@ export function buildAdapterOptions(d: AdminUpstreamDrawerDict): Array<{
    defaultAuth: string;
  }> {
@@ -2069,22 +2107,10 @@ index d7753b8..3aeaefa 100644
      status: 'active',
      body_template_text: '',
    };
-diff --git b/apps/web/classic/src/features/admin/AdminPaymentsTab.tsx a/apps/web/classic/src/features/admin/AdminPaymentsTab.tsx
-index c255a90..22d5843 100644
---- b/apps/web/classic/src/features/admin/AdminPaymentsTab.tsx
-+++ a/apps/web/classic/src/features/admin/AdminPaymentsTab.tsx
-@@ -261,6 +261,7 @@ function getPaymentFieldLabel(key: string, ac: ReturnType<typeof useAdminCoreI18
-     cdk_purchase_url: ac.payFieldCdkPurchaseUrl,
-     cdk_purchase_label: ac.payFieldCdkPurchaseLabel,
-     mode: ac.payFieldMode,
-+    channels: ac.payFieldChannels,
-     api_url: ac.payFieldApiUrl,
-     pid: ac.payFieldPid,
-     pay_type: ac.payFieldPayType,
-diff --git b/apps/web/classic/src/features/agent/AgentDomainCard.tsx a/apps/web/classic/src/features/agent/AgentDomainCard.tsx
+diff --git a/apps/web/classic/src/features/agent/AgentDomainCard.tsx b/apps/web/classic/src/features/agent/AgentDomainCard.tsx
 index d856b24..91f590a 100644
---- b/apps/web/classic/src/features/agent/AgentDomainCard.tsx
-+++ a/apps/web/classic/src/features/agent/AgentDomainCard.tsx
+--- a/apps/web/classic/src/features/agent/AgentDomainCard.tsx
++++ b/apps/web/classic/src/features/agent/AgentDomainCard.tsx
 @@ -2,12 +2,18 @@
   * 分站工作台右侧：免费二级域名（只读锁定）与独立域名授权绑定及分步 DNS 指引卡片
   */
@@ -2224,10 +2250,10 @@ index d856b24..91f590a 100644
                  </div>
                );
              })}
-diff --git b/apps/web/classic/src/features/agent/AgentOverviewTab.tsx a/apps/web/classic/src/features/agent/AgentOverviewTab.tsx
+diff --git a/apps/web/classic/src/features/agent/AgentOverviewTab.tsx b/apps/web/classic/src/features/agent/AgentOverviewTab.tsx
 index dd6f04b..ecc4939 100644
---- b/apps/web/classic/src/features/agent/AgentOverviewTab.tsx
-+++ a/apps/web/classic/src/features/agent/AgentOverviewTab.tsx
+--- a/apps/web/classic/src/features/agent/AgentOverviewTab.tsx
++++ b/apps/web/classic/src/features/agent/AgentOverviewTab.tsx
 @@ -157,6 +157,7 @@ export function AgentOverviewTab({
        )}
  
@@ -2236,10 +2262,10 @@ index dd6f04b..ecc4939 100644
          receivableAmount={receivableAmount}
          withdrawalFeePct={withdrawalFeePct}
          withdrawals={withdrawals}
-diff --git b/apps/web/classic/src/features/agent/AgentPortalPage.tsx a/apps/web/classic/src/features/agent/AgentPortalPage.tsx
+diff --git a/apps/web/classic/src/features/agent/AgentPortalPage.tsx b/apps/web/classic/src/features/agent/AgentPortalPage.tsx
 index 6a17370..8c24839 100644
---- b/apps/web/classic/src/features/agent/AgentPortalPage.tsx
-+++ a/apps/web/classic/src/features/agent/AgentPortalPage.tsx
+--- a/apps/web/classic/src/features/agent/AgentPortalPage.tsx
++++ b/apps/web/classic/src/features/agent/AgentPortalPage.tsx
 @@ -115,9 +115,9 @@ export function AgentPortalPage({
    const meQuery = useAgentMeQuery(Boolean(user && !isSuperAdmin));
    const meData = meQuery.data;
@@ -2289,10 +2315,10 @@ index 6a17370..8c24839 100644
            {activeTab === 'overview' && (
              <Suspense fallback={loadingFallback(ag.loadingProducts)}>
                <LazyAgentOverviewTab
-diff --git b/apps/web/classic/src/features/agent/AgentPrivateCatalogTab.tsx a/apps/web/classic/src/features/agent/AgentPrivateCatalogTab.tsx
-index f736f2d..82317a8 100644
---- b/apps/web/classic/src/features/agent/AgentPrivateCatalogTab.tsx
-+++ a/apps/web/classic/src/features/agent/AgentPrivateCatalogTab.tsx
+diff --git a/apps/web/classic/src/features/agent/AgentPrivateCatalogTab.tsx b/apps/web/classic/src/features/agent/AgentPrivateCatalogTab.tsx
+index ddd6869..112aeba 100644
+--- a/apps/web/classic/src/features/agent/AgentPrivateCatalogTab.tsx
++++ b/apps/web/classic/src/features/agent/AgentPrivateCatalogTab.tsx
 @@ -2,7 +2,7 @@
   * 分站自营私有商品与自有加密卡密库存管理面板（复用统一商品创建/编辑器 ProductEditorDrawer）
   */
@@ -2334,10 +2360,10 @@ index f736f2d..82317a8 100644
            </div>
            <textarea
              rows={4}
-diff --git b/apps/web/classic/src/features/agent/AgentStoreOrdersMembersTabs.tsx a/apps/web/classic/src/features/agent/AgentStoreOrdersMembersTabs.tsx
+diff --git a/apps/web/classic/src/features/agent/AgentStoreOrdersMembersTabs.tsx b/apps/web/classic/src/features/agent/AgentStoreOrdersMembersTabs.tsx
 index baadbe2..3bcdb84 100644
---- b/apps/web/classic/src/features/agent/AgentStoreOrdersMembersTabs.tsx
-+++ a/apps/web/classic/src/features/agent/AgentStoreOrdersMembersTabs.tsx
+--- a/apps/web/classic/src/features/agent/AgentStoreOrdersMembersTabs.tsx
++++ b/apps/web/classic/src/features/agent/AgentStoreOrdersMembersTabs.tsx
 @@ -138,7 +138,7 @@ export function AgentStoreOrdersTab({ onRefreshUser }: { onRefreshUser?: () => v
  
    return (
@@ -2356,10 +2382,10 @@ index baadbe2..3bcdb84 100644
        <form onSubmit={handleSubmit} className="flex flex-wrap items-center gap-2">
          <input
            type="text"
-diff --git b/apps/web/classic/src/features/agent/AgentSubdomainBox.tsx a/apps/web/classic/src/features/agent/AgentSubdomainBox.tsx
+diff --git a/apps/web/classic/src/features/agent/AgentSubdomainBox.tsx b/apps/web/classic/src/features/agent/AgentSubdomainBox.tsx
 index 50b389e..9953caf 100644
---- b/apps/web/classic/src/features/agent/AgentSubdomainBox.tsx
-+++ a/apps/web/classic/src/features/agent/AgentSubdomainBox.tsx
+--- a/apps/web/classic/src/features/agent/AgentSubdomainBox.tsx
++++ b/apps/web/classic/src/features/agent/AgentSubdomainBox.tsx
 @@ -8,9 +8,11 @@ import { useAgentI18n } from '../../i18n/namespaces/agent';
  
  export function AgentSubdomainBox({
@@ -2421,10 +2447,10 @@ index 50b389e..9953caf 100644
          </span>
        </div>
  
-diff --git b/apps/web/classic/src/features/agent/AgentTierPayModal.tsx a/apps/web/classic/src/features/agent/AgentTierPayModal.tsx
+diff --git a/apps/web/classic/src/features/agent/AgentTierPayModal.tsx b/apps/web/classic/src/features/agent/AgentTierPayModal.tsx
 index 18a47b3..837328f 100644
---- b/apps/web/classic/src/features/agent/AgentTierPayModal.tsx
-+++ a/apps/web/classic/src/features/agent/AgentTierPayModal.tsx
+--- a/apps/web/classic/src/features/agent/AgentTierPayModal.tsx
++++ b/apps/web/classic/src/features/agent/AgentTierPayModal.tsx
 @@ -2,7 +2,7 @@
   * 代理开通 / 补差升级收银弹窗（首次开通在支付前自选店铺名与二级域名前缀并实时查重，付款后锁定）
   */
@@ -2698,10 +2724,10 @@ index 18a47b3..837328f 100644
            <div className="space-y-2">
              <div className="text-xs font-semibold">{ag.payModalMethodLabel}</div>
              {options.length === 0 ? (
-diff --git b/apps/web/classic/src/features/agent/AgentWithdrawalSection.tsx a/apps/web/classic/src/features/agent/AgentWithdrawalSection.tsx
+diff --git a/apps/web/classic/src/features/agent/AgentWithdrawalSection.tsx b/apps/web/classic/src/features/agent/AgentWithdrawalSection.tsx
 index 9a1445f..e32aea2 100644
---- b/apps/web/classic/src/features/agent/AgentWithdrawalSection.tsx
-+++ a/apps/web/classic/src/features/agent/AgentWithdrawalSection.tsx
+--- a/apps/web/classic/src/features/agent/AgentWithdrawalSection.tsx
++++ b/apps/web/classic/src/features/agent/AgentWithdrawalSection.tsx
 @@ -12,6 +12,7 @@ import { useAgentWithdrawalsQuery, useCreateAgentWithdrawalMutation } from '../.
  import { useBranchWords } from './BranchAccess';
  
@@ -2834,10 +2860,10 @@ index 9a1445f..e32aea2 100644
                            {w.account_name ? ` · ${w.account_name}` : ''}
                          </div>
                        </td>
-diff --git b/apps/web/classic/src/features/agent/useAgentTierPay.tsx a/apps/web/classic/src/features/agent/useAgentTierPay.tsx
+diff --git a/apps/web/classic/src/features/agent/useAgentTierPay.tsx b/apps/web/classic/src/features/agent/useAgentTierPay.tsx
 index 84dd6ec..6a163e3 100644
---- b/apps/web/classic/src/features/agent/useAgentTierPay.tsx
-+++ a/apps/web/classic/src/features/agent/useAgentTierPay.tsx
+--- a/apps/web/classic/src/features/agent/useAgentTierPay.tsx
++++ b/apps/web/classic/src/features/agent/useAgentTierPay.tsx
 @@ -7,7 +7,7 @@ import { discountDisplay } from '../../../shared/domain/money';
  import { fmt } from '../../i18n';
  import { useAgentI18n } from '../../i18n/namespaces/agent';
@@ -2863,10 +2889,10 @@ index 84dd6ec..6a163e3 100644
              onClose={() => setPayModalTier(null)}
              onConfirmPay={(payload) => void handleConfirmTierPay(payload)}
            />
-diff --git b/apps/web/classic/src/features/docs/ApiDocsPage.tsx a/apps/web/classic/src/features/docs/ApiDocsPage.tsx
+diff --git a/apps/web/classic/src/features/docs/ApiDocsPage.tsx b/apps/web/classic/src/features/docs/ApiDocsPage.tsx
 index 18f622f..1b0fd7a 100644
---- b/apps/web/classic/src/features/docs/ApiDocsPage.tsx
-+++ a/apps/web/classic/src/features/docs/ApiDocsPage.tsx
+--- a/apps/web/classic/src/features/docs/ApiDocsPage.tsx
++++ b/apps/web/classic/src/features/docs/ApiDocsPage.tsx
 @@ -127,6 +127,7 @@ export function ApiDocsPage({ user }: { user: UserProfile | null }) {
              simulated: true,
              body: JSON.stringify(
@@ -2875,10 +2901,10 @@ index 18f622f..1b0fd7a 100644
                  _note: !canLiveDebug ? d.errGuestMockNote : d.errWriteProtectedNote,
                  ...ep.sampleResponse,
                },
-diff --git b/apps/web/classic/src/features/oauth/SocialLoginButtons.tsx a/apps/web/classic/src/features/oauth/SocialLoginButtons.tsx
+diff --git a/apps/web/classic/src/features/oauth/SocialLoginButtons.tsx b/apps/web/classic/src/features/oauth/SocialLoginButtons.tsx
 index 11924e4..0cc9857 100644
---- b/apps/web/classic/src/features/oauth/SocialLoginButtons.tsx
-+++ a/apps/web/classic/src/features/oauth/SocialLoginButtons.tsx
+--- a/apps/web/classic/src/features/oauth/SocialLoginButtons.tsx
++++ b/apps/web/classic/src/features/oauth/SocialLoginButtons.tsx
 @@ -64,7 +64,7 @@ export function SocialLoginButtons({ providers = [], referralCode, onError }: So
    const startOAuthMutation = useStartOAuthMutation();
    const [starting, setStarting] = useState<OAuthProvider | null>(null);
@@ -2888,10 +2914,10 @@ index 11924e4..0cc9857 100644
    const rawProviders: OAuthProvider[] = (available.data?.providers ?? providers)
      .filter((p) => p.enabled)
      .map((p) => p.provider);
-diff --git b/apps/web/classic/src/features/storefront/ProductCheckoutForm.tsx a/apps/web/classic/src/features/storefront/ProductCheckoutForm.tsx
-index 82389d2..eb4002d 100644
---- b/apps/web/classic/src/features/storefront/ProductCheckoutForm.tsx
-+++ a/apps/web/classic/src/features/storefront/ProductCheckoutForm.tsx
+diff --git a/apps/web/classic/src/features/storefront/ProductCheckoutForm.tsx b/apps/web/classic/src/features/storefront/ProductCheckoutForm.tsx
+index f9cfabe..17d754d 100644
+--- a/apps/web/classic/src/features/storefront/ProductCheckoutForm.tsx
++++ b/apps/web/classic/src/features/storefront/ProductCheckoutForm.tsx
 @@ -3,7 +3,7 @@
   */
  
@@ -2901,7 +2927,7 @@ index 82389d2..eb4002d 100644
  import type { PublicGroupBuySessionDto } from '../../../shared/contracts/commerce.contract';
  import { resolveLocalizedField } from '../../../shared/domain/i18n';
  import { discountDisplay, formatYuanPrice } from '../../../shared/domain/money';
-@@ -37,6 +37,9 @@ const LazyCardSelectionPicker = lazy(() =>
+@@ -39,6 +39,9 @@ const LazyCardSelectionPicker = lazy(() =>
  const LazyTurnstileWidget = lazy(() =>
    import('../../components/TurnstileWidget').then((m) => ({ default: m.TurnstileWidget }))
  );
@@ -2911,21 +2937,24 @@ index 82389d2..eb4002d 100644
  
  interface ProductCheckoutFormProps {
    product: Product;
-@@ -85,6 +88,7 @@ export function ProductCheckoutForm({
+@@ -87,6 +90,8 @@ export function ProductCheckoutForm({
      onDelivered,
      onRequirePayment,
    });
++  const purchaseForm = useRef<HTMLFormElement>(null);
 +  const [demoCashierOpen, setDemoCashierOpen] = useState(false);
    const productRequiresLogin = !user && (Boolean(product.require_login) || c.groupBuyMode !== 'regular');
-   const guestRequiresLogin = !user && (bootstrap?.mail_delivery_enabled === false || productRequiresLogin);
- 
-@@ -168,7 +172,16 @@ export function ProductCheckoutForm({
+   const guestRequiresLogin = productRequiresLogin;
+   const guestText = guestMessages(locale);
+@@ -171,13 +176,24 @@ export function ProductCheckoutForm({
        onOpenAuth();
        return;
      }
 -
+-    void c.handleCheckout(e);
 +    if (
 +      __ACCTHUB_SANDBOX__ &&
++      user &&
 +      c.paymentMethod === 'demo_instant' &&
 +      c.totalAmount > 0 &&
 +      c.activeSpecStock >= c.quantity
@@ -2934,10 +2963,18 @@ index 82389d2..eb4002d 100644
 +      setDemoCashierOpen(true);
 +      return;
 +    }
-     void c.handleCheckout(e);
++    e.preventDefault();
++    void c.handleCheckout(e.currentTarget);
    };
  
-@@ -495,6 +508,28 @@ export function ProductCheckoutForm({
+   return (
+     <aside className="lg:col-span-5 xl:col-span-4 lg:sticky lg:top-20">
+-      <form onSubmit={handleFormSubmit} className="paper-card rounded-2xl p-6 space-y-5">
++      <form ref={purchaseForm} onSubmit={handleFormSubmit} className="paper-card rounded-2xl p-6 space-y-5">
+         <div
+           className="flex items-end justify-between gap-2 pb-4 border-b"
+           style={{ borderColor: 'var(--border-color)' }}
+@@ -509,6 +525,29 @@ export function ProductCheckoutForm({
            </Suspense>
          )}
        </form>
@@ -2956,7 +2993,8 @@ index 82389d2..eb4002d 100644
 +            }}
 +            onConfirmPay={() => {
 +              if (c.submitting) return;
-+              void c.handleCheckout().then((outcome) => {
++              if (!purchaseForm.current) return;
++              void c.handleCheckout(purchaseForm.current).then((outcome) => {
 +                if (outcome !== 'busy') setDemoCashierOpen(false);
 +              });
 +            }}
@@ -2966,11 +3004,11 @@ index 82389d2..eb4002d 100644
      </aside>
    );
  }
-diff --git b/apps/web/classic/src/features/storefront/ProductPaymentSection.tsx a/apps/web/classic/src/features/storefront/ProductPaymentSection.tsx
-index 85ed0ef..b76fd4a 100644
---- b/apps/web/classic/src/features/storefront/ProductPaymentSection.tsx
-+++ a/apps/web/classic/src/features/storefront/ProductPaymentSection.tsx
-@@ -352,6 +352,6 @@ function PaymentMethodIcon({ id }: { id: string }) {
+diff --git a/apps/web/classic/src/features/storefront/ProductPaymentSection.tsx b/apps/web/classic/src/features/storefront/ProductPaymentSection.tsx
+index 6bda8e2..243dc2c 100644
+--- a/apps/web/classic/src/features/storefront/ProductPaymentSection.tsx
++++ b/apps/web/classic/src/features/storefront/ProductPaymentSection.tsx
+@@ -359,6 +359,6 @@ function PaymentMethodIcon({ id }: { id: string }) {
    if (id === 'balance') return <Wallet className="w-3.5 h-3.5" />;
    if (id === 'alipay_f2f') return <QrCode className="w-3.5 h-3.5" />;
    if (id.startsWith('usdt_')) return <Coins className="w-3.5 h-3.5" />;
@@ -2978,11 +3016,11 @@ index 85ed0ef..b76fd4a 100644
 +  if (id === 'epay' || (__ACCTHUB_SANDBOX__ && id === 'demo_instant')) return <Zap className="w-3.5 h-3.5" />;
    return <CreditCard className="w-3.5 h-3.5" />;
  }
-diff --git b/apps/web/classic/src/features/storefront/useCheckoutPricingPreview.ts a/apps/web/classic/src/features/storefront/useCheckoutPricingPreview.ts
-index 4c9852e..6fdf09a 100644
---- b/apps/web/classic/src/features/storefront/useCheckoutPricingPreview.ts
-+++ a/apps/web/classic/src/features/storefront/useCheckoutPricingPreview.ts
-@@ -329,7 +329,9 @@ export function useCheckoutPricingPreview(params: {
+diff --git a/apps/web/classic/src/features/storefront/useCheckoutPricingPreview.ts b/apps/web/classic/src/features/storefront/useCheckoutPricingPreview.ts
+index 2621bc5..8ddc609 100644
+--- a/apps/web/classic/src/features/storefront/useCheckoutPricingPreview.ts
++++ b/apps/web/classic/src/features/storefront/useCheckoutPricingPreview.ts
+@@ -334,7 +334,9 @@ export function useCheckoutPricingPreview(params: {
  
    const selectedPaymentObj = availablePayments.find((p) => p.id === paymentMethod) ?? null;
    const paymentFeeRatePct =
@@ -2993,20 +3031,20 @@ index 4c9852e..6fdf09a 100644
    const paymentFeeAmount = computePaymentFee(totalAmount, paymentFeeRatePct);
    const payableWithFee = roundCurrency(totalAmount + paymentFeeAmount);
    const balanceInsufficient =
-diff --git b/apps/web/classic/src/features/storefront/useProductCheckout.ts a/apps/web/classic/src/features/storefront/useProductCheckout.ts
-index 5f6fd33..6ec940b 100644
---- b/apps/web/classic/src/features/storefront/useProductCheckout.ts
-+++ a/apps/web/classic/src/features/storefront/useProductCheckout.ts
-@@ -70,7 +70,7 @@ export function useProductCheckout({
+diff --git a/apps/web/classic/src/features/storefront/useProductCheckout.ts b/apps/web/classic/src/features/storefront/useProductCheckout.ts
+index b5898fc..360e50d 100644
+--- a/apps/web/classic/src/features/storefront/useProductCheckout.ts
++++ b/apps/web/classic/src/features/storefront/useProductCheckout.ts
+@@ -81,7 +81,7 @@ export function useProductCheckout({
    const contactEmailRef = useRef(contactEmail);
    contactEmailRef.current = contactEmail;
    const [queryPassword, setQueryPassword] = useState('');
 -  const [paymentMethod, setPaymentMethod] = useState<string>('');
-+  const [paymentMethod, setPaymentMethod] = useState<string>(__ACCTHUB_SANDBOX__ ? 'balance' : '');
++  const [paymentMethod, setPaymentMethod] = useState<string>(__ACCTHUB_SANDBOX__ && user ? 'balance' : '');
    const [usePromoBalance, setUsePromoBalance] = useState(false);
    const [customInputs, setCustomInputs] = useState<Record<string, string>>({});
    const [submitting, setSubmitting] = useState(false);
-@@ -329,7 +329,9 @@ export function useProductCheckout({
+@@ -340,7 +340,9 @@ export function useProductCheckout({
        return;
      }
      const preferred =
@@ -3017,10 +3055,25 @@ index 5f6fd33..6ec940b 100644
        pricing.availablePayments.find((p) => p.id !== 'balance') ||
        pricing.availablePayments[0];
      if (!hasResolvedInitialPaymentRef.current) {
-diff --git b/apps/web/classic/src/i18n/namespaces/admin-core/en.ts a/apps/web/classic/src/i18n/namespaces/admin-core/en.ts
+@@ -438,11 +440,11 @@ export function useProductCheckout({
+     }
+   };
+ 
+-  const handleCheckout = async (e: React.FormEvent<HTMLFormElement>): Promise<'busy' | 'settled'> => {
+-    e.preventDefault();
++  const handleCheckout = async (element: HTMLFormElement): Promise<'busy' | 'settled'> => {
++
+     if (checkoutBusy.current) return 'busy';
+     const existingProof = getProof();
+-    const form = needsForm ? captureAnswers(e.currentTarget, purchaseFields.data) : undefined;
++    const form = needsForm ? captureAnswers(element, purchaseFields.data) : undefined;
+     if (form === null) {
+       setSubmitError(guestText.invalid);
+       return 'settled';
+diff --git a/apps/web/classic/src/i18n/namespaces/admin-core/en.ts b/apps/web/classic/src/i18n/namespaces/admin-core/en.ts
 index bf14f5d..a4a252a 100644
---- b/apps/web/classic/src/i18n/namespaces/admin-core/en.ts
-+++ a/apps/web/classic/src/i18n/namespaces/admin-core/en.ts
+--- a/apps/web/classic/src/i18n/namespaces/admin-core/en.ts
++++ b/apps/web/classic/src/i18n/namespaces/admin-core/en.ts
 @@ -189,6 +189,7 @@ export const adminCoreEn: AdminCoreDict = {
    payActionEnable: 'Enable',
    payFieldMinTopup: 'Minimum Top-Up Amount (CNY)',
@@ -3029,10 +3082,10 @@ index bf14f5d..a4a252a 100644
    payFieldApiUrl: 'EPay Gateway URL',
    payFieldPid: 'Merchant PID',
    payFieldPayType: 'Default Pay Type (alipay/wxpay)',
-diff --git b/apps/web/classic/src/i18n/namespaces/admin-core/ja.ts a/apps/web/classic/src/i18n/namespaces/admin-core/ja.ts
+diff --git a/apps/web/classic/src/i18n/namespaces/admin-core/ja.ts b/apps/web/classic/src/i18n/namespaces/admin-core/ja.ts
 index a68be70..5fcf394 100644
---- b/apps/web/classic/src/i18n/namespaces/admin-core/ja.ts
-+++ a/apps/web/classic/src/i18n/namespaces/admin-core/ja.ts
+--- a/apps/web/classic/src/i18n/namespaces/admin-core/ja.ts
++++ b/apps/web/classic/src/i18n/namespaces/admin-core/ja.ts
 @@ -187,6 +187,7 @@ export const adminCoreJa: AdminCoreDict = {
    payActionEnable: 'チャネル有効化',
    payFieldMinTopup: '最低チャージ額 (CNY)',
@@ -3041,10 +3094,10 @@ index a68be70..5fcf394 100644
    payFieldApiUrl: 'EPay ゲートウェイ URL',
    payFieldPid: 'マーチャント ID (PID)',
    payFieldPayType: '初期決済種別 (alipay/wxpay)',
-diff --git b/apps/web/classic/src/i18n/namespaces/admin-core/ko.ts a/apps/web/classic/src/i18n/namespaces/admin-core/ko.ts
+diff --git a/apps/web/classic/src/i18n/namespaces/admin-core/ko.ts b/apps/web/classic/src/i18n/namespaces/admin-core/ko.ts
 index 89c2385..bc8b470 100644
---- b/apps/web/classic/src/i18n/namespaces/admin-core/ko.ts
-+++ a/apps/web/classic/src/i18n/namespaces/admin-core/ko.ts
+--- a/apps/web/classic/src/i18n/namespaces/admin-core/ko.ts
++++ b/apps/web/classic/src/i18n/namespaces/admin-core/ko.ts
 @@ -187,6 +187,7 @@ export const adminCoreKo: AdminCoreDict = {
    payActionEnable: '채널 활성',
    payFieldMinTopup: '최소 충전 금액 (CNY)',
@@ -3053,10 +3106,10 @@ index 89c2385..bc8b470 100644
    payFieldApiUrl: 'EPay 게이트웨이 URL',
    payFieldPid: '가맹점 ID (PID)',
    payFieldPayType: '기본 결제 수단 코드 (alipay/wxpay)',
-diff --git b/apps/web/classic/src/i18n/namespaces/admin-core/zh-CN.ts a/apps/web/classic/src/i18n/namespaces/admin-core/zh-CN.ts
+diff --git a/apps/web/classic/src/i18n/namespaces/admin-core/zh-CN.ts b/apps/web/classic/src/i18n/namespaces/admin-core/zh-CN.ts
 index c38a303..8f30325 100644
---- b/apps/web/classic/src/i18n/namespaces/admin-core/zh-CN.ts
-+++ a/apps/web/classic/src/i18n/namespaces/admin-core/zh-CN.ts
+--- a/apps/web/classic/src/i18n/namespaces/admin-core/zh-CN.ts
++++ b/apps/web/classic/src/i18n/namespaces/admin-core/zh-CN.ts
 @@ -192,6 +192,7 @@ export const adminCoreZhCN = {
    payActionEnable: '启用通道',
    payFieldMinTopup: '最低充值金额 (CNY)',
@@ -3065,10 +3118,10 @@ index c38a303..8f30325 100644
    payFieldApiUrl: '易支付接口网关地址',
    payFieldPid: '商户 ID (PID)',
    payFieldPayType: '默认支付方式代码 (alipay/wxpay)',
-diff --git b/apps/web/classic/src/i18n/namespaces/admin-core/zh-TW.ts a/apps/web/classic/src/i18n/namespaces/admin-core/zh-TW.ts
+diff --git a/apps/web/classic/src/i18n/namespaces/admin-core/zh-TW.ts b/apps/web/classic/src/i18n/namespaces/admin-core/zh-TW.ts
 index e4090df..b352c91 100644
---- b/apps/web/classic/src/i18n/namespaces/admin-core/zh-TW.ts
-+++ a/apps/web/classic/src/i18n/namespaces/admin-core/zh-TW.ts
+--- a/apps/web/classic/src/i18n/namespaces/admin-core/zh-TW.ts
++++ b/apps/web/classic/src/i18n/namespaces/admin-core/zh-TW.ts
 @@ -186,6 +186,7 @@ export const adminCoreZhTW: AdminCoreDict = {
    payActionEnable: '啟用通道',
    payFieldMinTopup: '最低儲值金額 (CNY)',
@@ -3077,10 +3130,110 @@ index e4090df..b352c91 100644
    payFieldApiUrl: '易支付閘道網址',
    payFieldPid: '商戶 ID (PID)',
    payFieldPayType: '預設支付方式代碼 (alipay/wxpay)',
-diff --git b/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/en.ts a/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/en.ts
+diff --git a/apps/web/classic/src/i18n/namespaces/admin-upstream/en.ts b/apps/web/classic/src/i18n/namespaces/admin-upstream/en.ts
+index dda8457..f67ef13 100644
+--- a/apps/web/classic/src/i18n/namespaces/admin-upstream/en.ts
++++ b/apps/web/classic/src/i18n/namespaces/admin-upstream/en.ts
+@@ -43,6 +43,7 @@ export const adminUpstreamEn: AdminUpstreamDict = {
+   lowBalChip: 'Low Bal <¥{threshold}',
+   syncCron: 'Every {mins}m',
+   syncManual: 'Manual Only',
++  sandboxModeTag: __ACCTHUB_SANDBOX__ ? 'Sandbox: {mode}' : '',
+   webhookCopiedToast: 'Copied async webhook callback URL',
+   copyWebhookBtn: 'Copy Webhook URL',
+   neverSynced: 'Never synced',
+@@ -214,6 +215,7 @@ export const adminUpstreamEn: AdminUpstreamDict = {
+   copiedBtn: 'Copied',
+   copyJsonBtn: 'Copy JSON',
+ 
++  adapterMockShort: __ACCTHUB_SANDBOX__ ? 'Sandbox' : '',
+   adapterAcgShort: 'AcgFaka',
+   adapterDujiaokaShort: 'Dujiaoka',
+   adapterAccthubShort: 'AcctHub B2B',
+diff --git a/apps/web/classic/src/i18n/namespaces/admin-upstream/ja.ts b/apps/web/classic/src/i18n/namespaces/admin-upstream/ja.ts
+index 7e9846d..83ea9df 100644
+--- a/apps/web/classic/src/i18n/namespaces/admin-upstream/ja.ts
++++ b/apps/web/classic/src/i18n/namespaces/admin-upstream/ja.ts
+@@ -43,6 +43,7 @@ export const adminUpstreamJa: AdminUpstreamDict = {
+   lowBalChip: '残高警告 <¥{threshold}',
+   syncCron: '{mins}分毎',
+   syncManual: '手動のみ',
++  sandboxModeTag: __ACCTHUB_SANDBOX__ ? 'サンドボックス: {mode}' : '',
+   webhookCopiedToast: '非同期納品 Webhook コールバック URL をコピーしました',
+   copyWebhookBtn: 'コールバック URL コピー',
+   neverSynced: '未同期',
+@@ -214,6 +215,7 @@ export const adminUpstreamJa: AdminUpstreamDict = {
+   copiedBtn: 'コピー済',
+   copyJsonBtn: 'JSON コピー',
+ 
++  adapterMockShort: __ACCTHUB_SANDBOX__ ? '検証サンドボックス' : '',
+   adapterAcgShort: 'AcgFaka',
+   adapterDujiaokaShort: '独角/彩虹',
+   adapterAccthubShort: 'AcctHub 連携',
+diff --git a/apps/web/classic/src/i18n/namespaces/admin-upstream/ko.ts b/apps/web/classic/src/i18n/namespaces/admin-upstream/ko.ts
+index 285db6b..1c48152 100644
+--- a/apps/web/classic/src/i18n/namespaces/admin-upstream/ko.ts
++++ b/apps/web/classic/src/i18n/namespaces/admin-upstream/ko.ts
+@@ -43,6 +43,7 @@ export const adminUpstreamKo: AdminUpstreamDict = {
+   lowBalChip: '잔액 경고 <¥{threshold}',
+   syncCron: '{mins}분마다',
+   syncManual: '수동 전용',
++  sandboxModeTag: __ACCTHUB_SANDBOX__ ? '샌드박스: {mode}' : '',
+   webhookCopiedToast: '비동기 발송 Webhook 콜백 주소가 복사되었습니다',
+   copyWebhookBtn: '콜백 URL 복사',
+   neverSynced: '동기화 안 됨',
+@@ -214,6 +215,7 @@ export const adminUpstreamKo: AdminUpstreamDict = {
+   copiedBtn: '복사됨',
+   copyJsonBtn: 'JSON 복사',
+ 
++  adapterMockShort: __ACCTHUB_SANDBOX__ ? '샌드박스' : '',
+   adapterAcgShort: 'AcgFaka',
+   adapterDujiaokaShort: '두자오카 호환',
+   adapterAccthubShort: 'AcctHub B2B',
+diff --git a/apps/web/classic/src/i18n/namespaces/admin-upstream/zh-CN.ts b/apps/web/classic/src/i18n/namespaces/admin-upstream/zh-CN.ts
+index 4f73b5c..7bf6968 100644
+--- a/apps/web/classic/src/i18n/namespaces/admin-upstream/zh-CN.ts
++++ b/apps/web/classic/src/i18n/namespaces/admin-upstream/zh-CN.ts
+@@ -42,6 +42,7 @@ export const adminUpstreamZhCN = {
+   lowBalChip: '余额预警 <¥{threshold}',
+   syncCron: '每 {mins}m',
+   syncManual: '仅手动',
++  sandboxModeTag: __ACCTHUB_SANDBOX__ ? '沙盒模式: {mode}' : '',
+   webhookCopiedToast: '已复制异步发货 Webhook 回调地址',
+   copyWebhookBtn: '复制回调 URL',
+   neverSynced: '尚未同步',
+@@ -219,6 +220,7 @@ export const adminUpstreamZhCN = {
+   copyJsonBtn: '复制 JSON',
+ 
+   // 适配器短徽标与表格渐进加载
++  adapterMockShort: __ACCTHUB_SANDBOX__ ? '仿真沙盒' : '',
+   adapterAcgShort: '异次元协议',
+   adapterDujiaokaShort: '独角/彩虹协议',
+   adapterAccthubShort: 'AcctHub 互联',
+diff --git a/apps/web/classic/src/i18n/namespaces/admin-upstream/zh-TW.ts b/apps/web/classic/src/i18n/namespaces/admin-upstream/zh-TW.ts
+index 3171456..75c48ab 100644
+--- a/apps/web/classic/src/i18n/namespaces/admin-upstream/zh-TW.ts
++++ b/apps/web/classic/src/i18n/namespaces/admin-upstream/zh-TW.ts
+@@ -42,6 +42,7 @@ export const adminUpstreamZhTW: AdminUpstreamDict = {
+   lowBalChip: '餘額預警 <¥{threshold}',
+   syncCron: '每 {mins}m',
+   syncManual: '僅手動',
++  sandboxModeTag: __ACCTHUB_SANDBOX__ ? '沙盒模式: {mode}' : '',
+   webhookCopiedToast: '已複製非同步發貨 Webhook 回呼網址',
+   copyWebhookBtn: '複製回呼 URL',
+   neverSynced: '尚未同步',
+@@ -211,6 +212,7 @@ export const adminUpstreamZhTW: AdminUpstreamDict = {
+   copiedBtn: '已複製',
+   copyJsonBtn: '複製 JSON',
+ 
++  adapterMockShort: __ACCTHUB_SANDBOX__ ? '仿真沙盒' : '',
+   adapterAcgShort: '異次元協議',
+   adapterDujiaokaShort: '獨角/彩虹協議',
+   adapterAccthubShort: 'AcctHub 互聯',
+diff --git a/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/en.ts b/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/en.ts
 index d5fd3d0..eab00ec 100644
---- b/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/en.ts
-+++ a/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/en.ts
+--- a/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/en.ts
++++ b/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/en.ts
 @@ -2,6 +2,12 @@ import type { AdminUpstreamDrawerDict } from './zh-CN';
  
  /** 上游货源连接器配置抽屉与适配器常量（English） */
@@ -3120,10 +3273,10 @@ index d5fd3d0..eab00ec 100644
  
    protoOrderUrlLabel: 'Order Create API URL (blank = auto-derive)',
    protoQueryUrlLabel: 'Order Poll API URL (timeout/async recovery)',
-diff --git b/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/ja.ts a/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/ja.ts
+diff --git a/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/ja.ts b/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/ja.ts
 index 9b2455e..98ee999 100644
---- b/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/ja.ts
-+++ a/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/ja.ts
+--- a/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/ja.ts
++++ b/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/ja.ts
 @@ -2,6 +2,12 @@ import type { AdminUpstreamDrawerDict } from './zh-CN';
  
  /** 上游货源连接器配置抽屉与适配器常量（日本語） */
@@ -3159,10 +3312,10 @@ index 9b2455e..98ee999 100644
  
    protoOrderUrlLabel: '即時発注 API URL（空欄で自動推定）',
    protoQueryUrlLabel: '注文照会 API URL（タイムアウト/非同期補完用）',
-diff --git b/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/ko.ts a/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/ko.ts
+diff --git a/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/ko.ts b/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/ko.ts
 index 8e13e67..97fb787 100644
---- b/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/ko.ts
-+++ a/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/ko.ts
+--- a/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/ko.ts
++++ b/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/ko.ts
 @@ -2,6 +2,12 @@ import type { AdminUpstreamDrawerDict } from './zh-CN';
  
  /** 上游货源连接器配置抽屉与适配器常量（한국어） */
@@ -3198,10 +3351,10 @@ index 8e13e67..97fb787 100644
  
    protoOrderUrlLabel: '실시간 주문 API URL (비우면 프로토콜 자동 추론)',
    protoQueryUrlLabel: '주문 조회 API URL (타임아웃/비동기 보완용)',
-diff --git b/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/zh-CN.ts a/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/zh-CN.ts
+diff --git a/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/zh-CN.ts b/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/zh-CN.ts
 index 4ad4cd6..30bb81b 100644
---- b/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/zh-CN.ts
-+++ a/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/zh-CN.ts
+--- a/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/zh-CN.ts
++++ b/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/zh-CN.ts
 @@ -1,6 +1,11 @@
  /** 上游货源连接器配置抽屉与适配器常量（简体中文） */
  export const adminUpstreamDrawerZhCN = {
@@ -3234,10 +3387,10 @@ index 4ad4cd6..30bb81b 100644
  
    // UpstreamDrawerProtocolTab
    protoOrderUrlLabel: '实时下单 API URL（留空按协议自动推导）',
-diff --git b/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/zh-TW.ts a/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/zh-TW.ts
+diff --git a/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/zh-TW.ts b/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/zh-TW.ts
 index 6a1e4a6..cf10b64 100644
---- b/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/zh-TW.ts
-+++ a/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/zh-TW.ts
+--- a/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/zh-TW.ts
++++ b/apps/web/classic/src/i18n/namespaces/admin-upstream-drawer/zh-TW.ts
 @@ -2,6 +2,12 @@ import type { AdminUpstreamDrawerDict } from './zh-CN';
  
  /** 上游货源连接器配置抽屉与适配器常量（繁體中文） */
@@ -3271,110 +3424,10 @@ index 6a1e4a6..cf10b64 100644
  
    protoOrderUrlLabel: '即時下單 API URL（留空依協議自動推導）',
    protoQueryUrlLabel: '主動查單 API URL（用於逾時/非同步補發）',
-diff --git b/apps/web/classic/src/i18n/namespaces/admin-upstream/en.ts a/apps/web/classic/src/i18n/namespaces/admin-upstream/en.ts
-index dda8457..f67ef13 100644
---- b/apps/web/classic/src/i18n/namespaces/admin-upstream/en.ts
-+++ a/apps/web/classic/src/i18n/namespaces/admin-upstream/en.ts
-@@ -43,6 +43,7 @@ export const adminUpstreamEn: AdminUpstreamDict = {
-   lowBalChip: 'Low Bal <¥{threshold}',
-   syncCron: 'Every {mins}m',
-   syncManual: 'Manual Only',
-+  sandboxModeTag: __ACCTHUB_SANDBOX__ ? 'Sandbox: {mode}' : '',
-   webhookCopiedToast: 'Copied async webhook callback URL',
-   copyWebhookBtn: 'Copy Webhook URL',
-   neverSynced: 'Never synced',
-@@ -214,6 +215,7 @@ export const adminUpstreamEn: AdminUpstreamDict = {
-   copiedBtn: 'Copied',
-   copyJsonBtn: 'Copy JSON',
- 
-+  adapterMockShort: __ACCTHUB_SANDBOX__ ? 'Sandbox' : '',
-   adapterAcgShort: 'AcgFaka',
-   adapterDujiaokaShort: 'Dujiaoka',
-   adapterAccthubShort: 'AcctHub B2B',
-diff --git b/apps/web/classic/src/i18n/namespaces/admin-upstream/ja.ts a/apps/web/classic/src/i18n/namespaces/admin-upstream/ja.ts
-index 7e9846d..83ea9df 100644
---- b/apps/web/classic/src/i18n/namespaces/admin-upstream/ja.ts
-+++ a/apps/web/classic/src/i18n/namespaces/admin-upstream/ja.ts
-@@ -43,6 +43,7 @@ export const adminUpstreamJa: AdminUpstreamDict = {
-   lowBalChip: '残高警告 <¥{threshold}',
-   syncCron: '{mins}分毎',
-   syncManual: '手動のみ',
-+  sandboxModeTag: __ACCTHUB_SANDBOX__ ? 'サンドボックス: {mode}' : '',
-   webhookCopiedToast: '非同期納品 Webhook コールバック URL をコピーしました',
-   copyWebhookBtn: 'コールバック URL コピー',
-   neverSynced: '未同期',
-@@ -214,6 +215,7 @@ export const adminUpstreamJa: AdminUpstreamDict = {
-   copiedBtn: 'コピー済',
-   copyJsonBtn: 'JSON コピー',
- 
-+  adapterMockShort: __ACCTHUB_SANDBOX__ ? '検証サンドボックス' : '',
-   adapterAcgShort: 'AcgFaka',
-   adapterDujiaokaShort: '独角/彩虹',
-   adapterAccthubShort: 'AcctHub 連携',
-diff --git b/apps/web/classic/src/i18n/namespaces/admin-upstream/ko.ts a/apps/web/classic/src/i18n/namespaces/admin-upstream/ko.ts
-index 285db6b..1c48152 100644
---- b/apps/web/classic/src/i18n/namespaces/admin-upstream/ko.ts
-+++ a/apps/web/classic/src/i18n/namespaces/admin-upstream/ko.ts
-@@ -43,6 +43,7 @@ export const adminUpstreamKo: AdminUpstreamDict = {
-   lowBalChip: '잔액 경고 <¥{threshold}',
-   syncCron: '{mins}분마다',
-   syncManual: '수동 전용',
-+  sandboxModeTag: __ACCTHUB_SANDBOX__ ? '샌드박스: {mode}' : '',
-   webhookCopiedToast: '비동기 발송 Webhook 콜백 주소가 복사되었습니다',
-   copyWebhookBtn: '콜백 URL 복사',
-   neverSynced: '동기화 안 됨',
-@@ -214,6 +215,7 @@ export const adminUpstreamKo: AdminUpstreamDict = {
-   copiedBtn: '복사됨',
-   copyJsonBtn: 'JSON 복사',
- 
-+  adapterMockShort: __ACCTHUB_SANDBOX__ ? '샌드박스' : '',
-   adapterAcgShort: 'AcgFaka',
-   adapterDujiaokaShort: '두자오카 호환',
-   adapterAccthubShort: 'AcctHub B2B',
-diff --git b/apps/web/classic/src/i18n/namespaces/admin-upstream/zh-CN.ts a/apps/web/classic/src/i18n/namespaces/admin-upstream/zh-CN.ts
-index 4f73b5c..7bf6968 100644
---- b/apps/web/classic/src/i18n/namespaces/admin-upstream/zh-CN.ts
-+++ a/apps/web/classic/src/i18n/namespaces/admin-upstream/zh-CN.ts
-@@ -42,6 +42,7 @@ export const adminUpstreamZhCN = {
-   lowBalChip: '余额预警 <¥{threshold}',
-   syncCron: '每 {mins}m',
-   syncManual: '仅手动',
-+  sandboxModeTag: __ACCTHUB_SANDBOX__ ? '沙盒模式: {mode}' : '',
-   webhookCopiedToast: '已复制异步发货 Webhook 回调地址',
-   copyWebhookBtn: '复制回调 URL',
-   neverSynced: '尚未同步',
-@@ -219,6 +220,7 @@ export const adminUpstreamZhCN = {
-   copyJsonBtn: '复制 JSON',
- 
-   // 适配器短徽标与表格渐进加载
-+  adapterMockShort: __ACCTHUB_SANDBOX__ ? '仿真沙盒' : '',
-   adapterAcgShort: '异次元协议',
-   adapterDujiaokaShort: '独角/彩虹协议',
-   adapterAccthubShort: 'AcctHub 互联',
-diff --git b/apps/web/classic/src/i18n/namespaces/admin-upstream/zh-TW.ts a/apps/web/classic/src/i18n/namespaces/admin-upstream/zh-TW.ts
-index 3171456..75c48ab 100644
---- b/apps/web/classic/src/i18n/namespaces/admin-upstream/zh-TW.ts
-+++ a/apps/web/classic/src/i18n/namespaces/admin-upstream/zh-TW.ts
-@@ -42,6 +42,7 @@ export const adminUpstreamZhTW: AdminUpstreamDict = {
-   lowBalChip: '餘額預警 <¥{threshold}',
-   syncCron: '每 {mins}m',
-   syncManual: '僅手動',
-+  sandboxModeTag: __ACCTHUB_SANDBOX__ ? '沙盒模式: {mode}' : '',
-   webhookCopiedToast: '已複製非同步發貨 Webhook 回呼網址',
-   copyWebhookBtn: '複製回呼 URL',
-   neverSynced: '尚未同步',
-@@ -211,6 +212,7 @@ export const adminUpstreamZhTW: AdminUpstreamDict = {
-   copiedBtn: '已複製',
-   copyJsonBtn: '複製 JSON',
- 
-+  adapterMockShort: __ACCTHUB_SANDBOX__ ? '仿真沙盒' : '',
-   adapterAcgShort: '異次元協議',
-   adapterDujiaokaShort: '獨角/彩虹協議',
-   adapterAccthubShort: 'AcctHub 互聯',
-diff --git b/apps/web/classic/src/i18n/namespaces/common-modals/en.ts a/apps/web/classic/src/i18n/namespaces/common-modals/en.ts
+diff --git a/apps/web/classic/src/i18n/namespaces/common-modals/en.ts b/apps/web/classic/src/i18n/namespaces/common-modals/en.ts
 index cc882f3..b15c56d 100644
---- b/apps/web/classic/src/i18n/namespaces/common-modals/en.ts
-+++ a/apps/web/classic/src/i18n/namespaces/common-modals/en.ts
+--- a/apps/web/classic/src/i18n/namespaces/common-modals/en.ts
++++ b/apps/web/classic/src/i18n/namespaces/common-modals/en.ts
 @@ -10,8 +10,9 @@ export const commonModalsEn: CommonModalsDict = {
    appDefaultFooter: 'Instant Edge Delivery · Transparent Warranty · White-Label Resellers',
    appPage404Title: '404 · Page Not Found',
@@ -3445,10 +3498,10 @@ index cc882f3..b15c56d 100644
    hdrMyOrders: 'My Orders',
    ntcDownlineBadge: 'Partner Notice',
    valRequired: 'Please fill out this field.',
-diff --git b/apps/web/classic/src/i18n/namespaces/common-modals/ja.ts a/apps/web/classic/src/i18n/namespaces/common-modals/ja.ts
+diff --git a/apps/web/classic/src/i18n/namespaces/common-modals/ja.ts b/apps/web/classic/src/i18n/namespaces/common-modals/ja.ts
 index 62faa46..ea04c62 100644
---- b/apps/web/classic/src/i18n/namespaces/common-modals/ja.ts
-+++ a/apps/web/classic/src/i18n/namespaces/common-modals/ja.ts
+--- a/apps/web/classic/src/i18n/namespaces/common-modals/ja.ts
++++ b/apps/web/classic/src/i18n/namespaces/common-modals/ja.ts
 @@ -10,8 +10,9 @@ export const commonModalsJa: CommonModalsDict = {
    appDefaultFooter: 'エッジ即時納品 · 明朗保証サポート · パートナー分店対応',
    appPage404Title: '404 · ページが見つかりません',
@@ -3519,10 +3572,10 @@ index 62faa46..ea04c62 100644
    hdrMyOrders: 'マイ注文',
    ntcDownlineBadge: '下位代理通知',
    valRequired: 'この項目を入力してください。',
-diff --git b/apps/web/classic/src/i18n/namespaces/common-modals/ko.ts a/apps/web/classic/src/i18n/namespaces/common-modals/ko.ts
+diff --git a/apps/web/classic/src/i18n/namespaces/common-modals/ko.ts b/apps/web/classic/src/i18n/namespaces/common-modals/ko.ts
 index 02482dc..979e1b5 100644
---- b/apps/web/classic/src/i18n/namespaces/common-modals/ko.ts
-+++ a/apps/web/classic/src/i18n/namespaces/common-modals/ko.ts
+--- a/apps/web/classic/src/i18n/namespaces/common-modals/ko.ts
++++ b/apps/web/classic/src/i18n/namespaces/common-modals/ko.ts
 @@ -10,8 +10,9 @@ export const commonModalsKo: CommonModalsDict = {
    appDefaultFooter: '엣지 즉시 발급 · 투명한 보증 A/S · 화이트라벨 파트너 지원',
    appPage404Title: '404 · 페이지를 찾을 수 없습니다',
@@ -3593,10 +3646,10 @@ index 02482dc..979e1b5 100644
    hdrMyOrders: '내 주문',
    ntcDownlineBadge: '파트너 공지',
    valRequired: '이 항목을 입력해 주세요.',
-diff --git b/apps/web/classic/src/i18n/namespaces/common-modals/zh-CN.ts a/apps/web/classic/src/i18n/namespaces/common-modals/zh-CN.ts
+diff --git a/apps/web/classic/src/i18n/namespaces/common-modals/zh-CN.ts b/apps/web/classic/src/i18n/namespaces/common-modals/zh-CN.ts
 index a33af8e..8814eff 100644
---- b/apps/web/classic/src/i18n/namespaces/common-modals/zh-CN.ts
-+++ a/apps/web/classic/src/i18n/namespaces/common-modals/zh-CN.ts
+--- a/apps/web/classic/src/i18n/namespaces/common-modals/zh-CN.ts
++++ b/apps/web/classic/src/i18n/namespaces/common-modals/zh-CN.ts
 @@ -8,8 +8,9 @@ export const commonModalsZhCN = {
    appDefaultFooter: '极速自动交付 · 透明质保售后 · 7×24 自动发卡',
    appPage404Title: '404 · 页面不存在',
@@ -3676,10 +3729,10 @@ index a33af8e..8814eff 100644
    hdrMyOrders: '我的订单',
    ntcDownlineBadge: '下级通知',
    valRequired: '请填写此项内容。',
-diff --git b/apps/web/classic/src/i18n/namespaces/common-modals/zh-TW.ts a/apps/web/classic/src/i18n/namespaces/common-modals/zh-TW.ts
+diff --git a/apps/web/classic/src/i18n/namespaces/common-modals/zh-TW.ts b/apps/web/classic/src/i18n/namespaces/common-modals/zh-TW.ts
 index 4ae6f60..3922de6 100644
---- b/apps/web/classic/src/i18n/namespaces/common-modals/zh-TW.ts
-+++ a/apps/web/classic/src/i18n/namespaces/common-modals/zh-TW.ts
+--- a/apps/web/classic/src/i18n/namespaces/common-modals/zh-TW.ts
++++ b/apps/web/classic/src/i18n/namespaces/common-modals/zh-TW.ts
 @@ -10,8 +10,9 @@ export const commonModalsZhTW: CommonModalsDict = {
    appDefaultFooter: '極速自動交付 · 透明質保售後 · 支援通路合作分站',
    appPage404Title: '404 · 頁面不存在',
@@ -3759,10 +3812,10 @@ index 4ae6f60..3922de6 100644
    hdrMyOrders: '我的訂單',
    ntcDownlineBadge: '下級通知',
    valRequired: '請填寫此項內容。',
-diff --git b/apps/web/classic/src/i18n/namespaces/storefront/en.ts a/apps/web/classic/src/i18n/namespaces/storefront/en.ts
+diff --git a/apps/web/classic/src/i18n/namespaces/storefront/en.ts b/apps/web/classic/src/i18n/namespaces/storefront/en.ts
 index 93ed209..b0bab38 100644
---- b/apps/web/classic/src/i18n/namespaces/storefront/en.ts
-+++ a/apps/web/classic/src/i18n/namespaces/storefront/en.ts
+--- a/apps/web/classic/src/i18n/namespaces/storefront/en.ts
++++ b/apps/web/classic/src/i18n/namespaces/storefront/en.ts
 @@ -48,6 +48,8 @@ export const storefrontEn: StorefrontDict = {
    queryPasswordPlaceholder: 'Optional · Used only for online order lookup',
    paymentMethodTitle: 'Payment Method',
@@ -3781,10 +3834,10 @@ index 93ed209..b0bab38 100644
    payBalanceName: 'Wallet Balance',
    payBalanceDesc: 'Instant Settlement',
    errCouponInvalid: 'Coupon unavailable',
-diff --git b/apps/web/classic/src/i18n/namespaces/storefront/ja.ts a/apps/web/classic/src/i18n/namespaces/storefront/ja.ts
+diff --git a/apps/web/classic/src/i18n/namespaces/storefront/ja.ts b/apps/web/classic/src/i18n/namespaces/storefront/ja.ts
 index 0e79720..90af770 100644
---- b/apps/web/classic/src/i18n/namespaces/storefront/ja.ts
-+++ a/apps/web/classic/src/i18n/namespaces/storefront/ja.ts
+--- a/apps/web/classic/src/i18n/namespaces/storefront/ja.ts
++++ b/apps/web/classic/src/i18n/namespaces/storefront/ja.ts
 @@ -47,6 +47,7 @@ export const storefrontJa: StorefrontDict = {
    queryPasswordPlaceholder: '省略可・ウェブでの注文照会にのみ使用',
    paymentMethodTitle: 'お支払い方法',
@@ -3802,10 +3855,10 @@ index 0e79720..90af770 100644
    payBalanceName: 'ウォレット残高払い',
    payBalanceDesc: '残高即時決済',
    errCouponInvalid: 'クーポンは無効です',
-diff --git b/apps/web/classic/src/i18n/namespaces/storefront/ko.ts a/apps/web/classic/src/i18n/namespaces/storefront/ko.ts
+diff --git a/apps/web/classic/src/i18n/namespaces/storefront/ko.ts b/apps/web/classic/src/i18n/namespaces/storefront/ko.ts
 index ac4b3d3..ad82707 100644
---- b/apps/web/classic/src/i18n/namespaces/storefront/ko.ts
-+++ a/apps/web/classic/src/i18n/namespaces/storefront/ko.ts
+--- a/apps/web/classic/src/i18n/namespaces/storefront/ko.ts
++++ b/apps/web/classic/src/i18n/namespaces/storefront/ko.ts
 @@ -47,6 +47,7 @@ export const storefrontKo: StorefrontDict = {
    queryPasswordPlaceholder: '선택 사항 · 웹 주문 조회에만 사용',
    paymentMethodTitle: '결제 수단',
@@ -3823,10 +3876,10 @@ index ac4b3d3..ad82707 100644
    payBalanceName: '지갑 잔액 결제',
    payBalanceDesc: '잔액 즉시 차감',
    errCouponInvalid: '사용할 수 없는 쿠폰입니다',
-diff --git b/apps/web/classic/src/i18n/namespaces/storefront/zh-CN.ts a/apps/web/classic/src/i18n/namespaces/storefront/zh-CN.ts
+diff --git a/apps/web/classic/src/i18n/namespaces/storefront/zh-CN.ts b/apps/web/classic/src/i18n/namespaces/storefront/zh-CN.ts
 index 727ba34..1f6eaac 100644
---- b/apps/web/classic/src/i18n/namespaces/storefront/zh-CN.ts
-+++ a/apps/web/classic/src/i18n/namespaces/storefront/zh-CN.ts
+--- a/apps/web/classic/src/i18n/namespaces/storefront/zh-CN.ts
++++ b/apps/web/classic/src/i18n/namespaces/storefront/zh-CN.ts
 @@ -43,6 +43,8 @@ export const storefrontZhCN = {
    queryPasswordPlaceholder: '可留空。口令仅用于网页查单',
    paymentMethodTitle: '选择支付方式',
@@ -3845,10 +3898,10 @@ index 727ba34..1f6eaac 100644
    payBalanceName: '站内钱包余额支付',
    payBalanceDesc: '余额秒付',
    errCouponInvalid: '优惠券不可用',
-diff --git b/apps/web/classic/src/i18n/namespaces/storefront/zh-TW.ts a/apps/web/classic/src/i18n/namespaces/storefront/zh-TW.ts
+diff --git a/apps/web/classic/src/i18n/namespaces/storefront/zh-TW.ts b/apps/web/classic/src/i18n/namespaces/storefront/zh-TW.ts
 index 93aeb8d..09fdf51 100644
---- b/apps/web/classic/src/i18n/namespaces/storefront/zh-TW.ts
-+++ a/apps/web/classic/src/i18n/namespaces/storefront/zh-TW.ts
+--- a/apps/web/classic/src/i18n/namespaces/storefront/zh-TW.ts
++++ b/apps/web/classic/src/i18n/namespaces/storefront/zh-TW.ts
 @@ -45,6 +45,8 @@ export const storefrontZhTW: StorefrontDict = {
    queryPasswordPlaceholder: '可留空。口令僅用於網頁查單',
    paymentMethodTitle: '選擇付款方式',
@@ -3867,10 +3920,10 @@ index 93aeb8d..09fdf51 100644
    payBalanceName: '站內錢包餘額支付',
    payBalanceDesc: '餘額秒付',
    errCouponInvalid: '優惠券不可用',
-diff --git b/apps/web/classic/src/main.tsx a/apps/web/classic/src/main.tsx
+diff --git a/apps/web/classic/src/main.tsx b/apps/web/classic/src/main.tsx
 index c6333f5..5c8ce1b 100644
---- b/apps/web/classic/src/main.tsx
-+++ a/apps/web/classic/src/main.tsx
+--- a/apps/web/classic/src/main.tsx
++++ b/apps/web/classic/src/main.tsx
 @@ -6,10 +6,10 @@ import { queryClient } from './app/query-client';
  import './index.css';
  
@@ -3884,10 +3937,10 @@ index c6333f5..5c8ce1b 100644
    const params = new URLSearchParams(location.search);
    for (const key of ['topup', 'epay']) {
      const id = params.get(key);
-diff --git b/apps/web/classic/src/pages/OAuthCallbackPage.tsx a/apps/web/classic/src/pages/OAuthCallbackPage.tsx
+diff --git a/apps/web/classic/src/pages/OAuthCallbackPage.tsx b/apps/web/classic/src/pages/OAuthCallbackPage.tsx
 index f2607a7..3ec9f6f 100644
---- b/apps/web/classic/src/pages/OAuthCallbackPage.tsx
-+++ a/apps/web/classic/src/pages/OAuthCallbackPage.tsx
+--- a/apps/web/classic/src/pages/OAuthCallbackPage.tsx
++++ b/apps/web/classic/src/pages/OAuthCallbackPage.tsx
 @@ -29,6 +29,7 @@ export function OAuthCallbackPage({ onSuccess }: { onSuccess: (user: UserProfile
      const previous = getAuthToken();
      const key = 'accthub.oidc.return';
@@ -3896,11 +3949,11 @@ index f2607a7..3ec9f6f 100644
        if (result === 'linked') {
          const { bindings } = await oauthApi.listMyBindings();
          if (cancelled) return;
-diff --git b/apps/web/classic/src/queries/orders.queries.ts a/apps/web/classic/src/queries/orders.queries.ts
-index 9f66f07..8b33007 100644
---- b/apps/web/classic/src/queries/orders.queries.ts
-+++ a/apps/web/classic/src/queries/orders.queries.ts
-@@ -62,3 +62,20 @@ export function useCheckPaymentIntentMutation() {
+diff --git a/apps/web/classic/src/queries/orders.queries.ts b/apps/web/classic/src/queries/orders.queries.ts
+index baa47dd..e5d1f20 100644
+--- a/apps/web/classic/src/queries/orders.queries.ts
++++ b/apps/web/classic/src/queries/orders.queries.ts
+@@ -63,3 +63,20 @@ export function useCheckPaymentIntentMutation(guestToken?: string) {
      },
    });
  }
@@ -3921,10 +3974,10 @@ index 9f66f07..8b33007 100644
 +    },
 +  });
 +}
-diff --git b/apps/web/classic/src/types/order.ts a/apps/web/classic/src/types/order.ts
+diff --git a/apps/web/classic/src/types/order.ts b/apps/web/classic/src/types/order.ts
 index e38f64a..42b7074 100644
---- b/apps/web/classic/src/types/order.ts
-+++ a/apps/web/classic/src/types/order.ts
+--- a/apps/web/classic/src/types/order.ts
++++ b/apps/web/classic/src/types/order.ts
 @@ -69,6 +69,7 @@ export interface PaymentIntentInfo {
    fulfill_status?: 'pending' | 'processing' | 'done' | 'failed' | 'none';
    expires_at: string;
@@ -3933,10 +3986,10 @@ index e38f64a..42b7074 100644
    view_token?: string;
  }
  
-diff --git b/apps/web/classic/src/types/upstream.ts a/apps/web/classic/src/types/upstream.ts
+diff --git a/apps/web/classic/src/types/upstream.ts b/apps/web/classic/src/types/upstream.ts
 index 4b4b7f8..9d343fc 100644
---- b/apps/web/classic/src/types/upstream.ts
-+++ a/apps/web/classic/src/types/upstream.ts
+--- a/apps/web/classic/src/types/upstream.ts
++++ b/apps/web/classic/src/types/upstream.ts
 @@ -14,6 +14,7 @@ import type {
    UpstreamOutOfStockAction,
    UpstreamPricingRules,
@@ -3953,10 +4006,10 @@ index 4b4b7f8..9d343fc 100644
    status: UpstreamSourceStatus | string;
    last_sync_at: string | null;
    last_sync_status: string | null;
-diff --git b/apps/web/classic/vite.config.ts a/apps/web/classic/vite.config.ts
+diff --git a/apps/web/classic/vite.config.ts b/apps/web/classic/vite.config.ts
 index 4df6313..bdd002a 100644
---- b/apps/web/classic/vite.config.ts
-+++ a/apps/web/classic/vite.config.ts
+--- a/apps/web/classic/vite.config.ts
++++ b/apps/web/classic/vite.config.ts
 @@ -1 +1,23 @@
 -export { default } from '../vite.config';
 +import { defineConfig } from 'vite';
@@ -3982,10 +4035,10 @@ index 4df6313..bdd002a 100644
 +  ],
 +  define: { __ACCTHUB_SANDBOX__: JSON.stringify(mode === 'sandbox') },
 +}));
-diff --git b/scripts/temporary-postgres.ts a/scripts/temporary-postgres.ts
+diff --git a/scripts/temporary-postgres.ts b/scripts/temporary-postgres.ts
 index 320f542..42131fc 100644
---- b/scripts/temporary-postgres.ts
-+++ a/scripts/temporary-postgres.ts
+--- a/scripts/temporary-postgres.ts
++++ b/scripts/temporary-postgres.ts
 @@ -8,6 +8,7 @@ import { isAbsolute, join } from 'node:path';
  
  import { setTimeout as wait } from 'node:timers/promises';
