@@ -23,12 +23,17 @@ export const start = z.strictObject({
 });
 export type Guest = z.infer<typeof start>;
 
+export const trialCoupons = new Map([
+  ['BETA1', 50],
+  ['BETA2', 100],
+]);
 export function guestQuote(body: unknown) {
   const result = quote.safeParse(body);
   if (!result.success) return null;
   const item = products.find((p) => p.sku === result.data.sku);
-  if (!item?.available || (result.data.coupon && result.data.coupon !== 'BETA2')) return null;
-  const discount = result.data.coupon ? 100n : 0n;
+  const value = result.data.coupon ? trialCoupons.get(result.data.coupon) : 0;
+  if (!item?.available || value === undefined) return null;
+  const discount = BigInt(value);
   return { price: String(BigInt(item.price) - discount), pricing: { discount: String(discount) } };
 }
 

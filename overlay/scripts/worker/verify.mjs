@@ -123,6 +123,35 @@ export async function verify(origin, revision) {
   assert.equal(applied.state, 'applied');
   assert.equal((await call('/api/store', null, member)).balance, '10040');
   assert.equal((await call(`/api/orders/${applied.orderId}`, null, member)).sku, sku);
+  // 已取消的预留收到迟到款，重复回调只产生一次退款，库存和余额不受影响。
+  const late = await call('/api/checkout', { ...cmd, requestId: randomUUID() }, member);
+  const delayed = await call(
+    `/api/checkout/${late.requestId}/payments`,
+    { provider: 'alipay', cents: price },
+    member
+  );
+  await call(`/api/checkout/${late.requestId}/cancel`, {}, member);
+  for (let n = 0; n < 2; n++) await call(`/api/demo/pay/${delayed.requestId}`, {}, member);
+  const unapplied = await call(`/api/checkout/intents/${delayed.requestId}`, null, member);
+  assert.equal(unapplied.state, 'unallocated');
+  const refunds = await call(`/api/refunds?checkout=${late.requestId}`, null, member);
+  assert.equal(refunds.length, 1);
+  assert.equal(refunds[0].status, 'returned');
+  assert.equal(refunds[0].cents, price);
+  assert.equal((await call('/api/store', null, member)).balance, '10040');
+  assert.equal((await call(`/api/orders/request/${late.requestId}`, null, member)).order, null);
+  await call(`/api/orders/${applied.orderId}/claim`, {}, member);
+  const batch = [next.id, applied.orderId].map((id) => ({
+    id,
+    revision: 1,
+    expectedCents: price,
+    requestId: randomUUID(),
+  }));
+  const renewed = await call('/api/assets/renew', batch, member);
+  assert.equal(renewed.length, 2);
+  assert.deepEqual(await call('/api/assets/renew', batch, member), renewed);
+  assert.equal((await call('/api/store', null, member)).balance, '7460');
+  console.log('迟到款重复回调、原路退回和批量续费重放核对通过');
   const visitor = {
     email: 'buyer@example.invalid',
     slug: 'main',
@@ -197,6 +226,10 @@ export async function verify(origin, revision) {
   const another = await complete(cmd, other);
   await call(`/api/orders/${another.id}/refund`, {}, other);
   assert.equal((await call('/api/guest/receipt', null, other)).orders[0].state, 'refunded');
+  const history = await call('/api/refunds', null, other);
+  assert.equal(history.length, 1);
+  assert.equal(history[0].orderId, another.id);
+  assert.equal(history[0].status, 'returned');
   console.log('游客免登录购买、优惠、查单、交付、售后与退款通过');
   await call('/api/auth/logout', {}, member);
   await call('/api/auth/me', null, member, 401);

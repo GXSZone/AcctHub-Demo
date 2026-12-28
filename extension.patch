@@ -940,10 +940,10 @@ index fb407c9..a512fff 100644
      const info = await call(oidc, 'oidc', payload.oidc, token);
      return { callback_base_url: info.origin, providers: [], oidc: info };
 diff --git a/apps/web/classic/src/api/orders.api.ts b/apps/web/classic/src/api/orders.api.ts
-index c4ab0da..125f09b 100644
+index 3bde459..49eb2b6 100644
 --- a/apps/web/classic/src/api/orders.api.ts
 +++ b/apps/web/classic/src/api/orders.api.ts
-@@ -141,7 +141,6 @@ export const ordersApi = {
+@@ -142,7 +142,6 @@ export const ordersApi = {
          },
          payload.payment_method
        );
@@ -951,7 +951,7 @@ index c4ab0da..125f09b 100644
        return pending;
      }
      const result = await api(order, session(), '/orders', {
-@@ -196,4 +195,14 @@ export const ordersApi = {
+@@ -197,4 +196,14 @@ export const ordersApi = {
      const { intent } = await inspectPayment(token, intentNo, receiptId);
      return { ok: true, status: intent.status, paid_at: intent.paid_at ?? null };
    },
@@ -3044,21 +3044,6 @@ index 6bda8e2..243dc2c 100644
 +  if (id === 'epay' || (__ACCTHUB_SANDBOX__ && id === 'demo_instant')) return <Zap className="w-3.5 h-3.5" />;
    return <CreditCard className="w-3.5 h-3.5" />;
  }
-diff --git a/apps/web/classic/src/features/storefront/useCheckoutPricingPreview.ts b/apps/web/classic/src/features/storefront/useCheckoutPricingPreview.ts
-index 2621bc5..8ddc609 100644
---- a/apps/web/classic/src/features/storefront/useCheckoutPricingPreview.ts
-+++ b/apps/web/classic/src/features/storefront/useCheckoutPricingPreview.ts
-@@ -334,7 +334,9 @@ export function useCheckoutPricingPreview(params: {
- 
-   const selectedPaymentObj = availablePayments.find((p) => p.id === paymentMethod) ?? null;
-   const paymentFeeRatePct =
--    paymentMethod === 'balance' || false ? 0 : Number(selectedPaymentObj?.fee_rate_pct || 0);
-+    paymentMethod === 'balance' || (__ACCTHUB_SANDBOX__ && paymentMethod === 'demo_instant')
-+      ? 0
-+      : Number(selectedPaymentObj?.fee_rate_pct || 0);
-   const paymentFeeAmount = computePaymentFee(totalAmount, paymentFeeRatePct);
-   const payableWithFee = roundCurrency(totalAmount + paymentFeeAmount);
-   const balanceInsufficient =
 diff --git a/apps/web/classic/src/i18n/namespaces/admin-core/en.ts b/apps/web/classic/src/i18n/namespaces/admin-core/en.ts
 index bf14f5d..a4a252a 100644
 --- a/apps/web/classic/src/i18n/namespaces/admin-core/en.ts
@@ -3801,114 +3786,6 @@ index 4ae6f60..3922de6 100644
    hdrMyOrders: '我的訂單',
    ntcDownlineBadge: '下級通知',
    valRequired: '請填寫此項內容。',
-diff --git a/apps/web/classic/src/i18n/namespaces/storefront/en.ts b/apps/web/classic/src/i18n/namespaces/storefront/en.ts
-index 02d72ee..af26f87 100644
---- a/apps/web/classic/src/i18n/namespaces/storefront/en.ts
-+++ b/apps/web/classic/src/i18n/namespaces/storefront/en.ts
-@@ -48,6 +48,8 @@ export const storefrontEn: StorefrontDict = {
-   queryPasswordPlaceholder: 'Optional · Used only for online order lookup',
-   paymentMethodTitle: 'Payment Method',
-   loginToUse: 'Sign in to use',
-+  demoInstantDesc:
-+    typeof __ACCTHUB_SANDBOX__ !== 'undefined' && __ACCTHUB_SANDBOX__ ? 'Instant Demo Pay' : '',
-   extGatewayDesc: 'Active Gateway',
-   couponLabel: 'Coupon / Promo Code (Optional)',
-   couponPlaceholder: 'e.g. WELCOME10',
-@@ -147,6 +149,8 @@ export const storefrontEn: StorefrontDict = {
-   bulkUpsellUnit: '/pc',
-   bulkUpsellSuffix: ' tier pricing',
-   usePromoCheckbox: 'Apply referral credit (Available {avail})',
-+  payDemoInstantName: 'Express Online Cashier',
-+  payDemoInstantDesc: 'Instant Demo Pay',
-   payBalanceName: 'Wallet Balance',
-   payBalanceDesc: 'Instant Settlement',
-   errCouponInvalid: 'Coupon unavailable',
-diff --git a/apps/web/classic/src/i18n/namespaces/storefront/ja.ts b/apps/web/classic/src/i18n/namespaces/storefront/ja.ts
-index f79bc0e..4420057 100644
---- a/apps/web/classic/src/i18n/namespaces/storefront/ja.ts
-+++ b/apps/web/classic/src/i18n/namespaces/storefront/ja.ts
-@@ -47,6 +47,7 @@ export const storefrontJa: StorefrontDict = {
-   queryPasswordPlaceholder: '省略可・ウェブでの注文照会にのみ使用',
-   paymentMethodTitle: 'お支払い方法',
-   loginToUse: 'ログインして利用',
-+  demoInstantDesc: typeof __ACCTHUB_SANDBOX__ !== 'undefined' && __ACCTHUB_SANDBOX__ ? '即時デモ決済' : '',
-   extGatewayDesc: 'オンライン決済',
-   couponLabel: 'クーポンコード（任意）',
-   couponPlaceholder: '例：WELCOME10',
-@@ -146,6 +147,8 @@ export const storefrontJa: StorefrontDict = {
-   bulkUpsellUnit: '/点',
-   bulkUpsellSuffix: ' が適用',
-   usePromoCheckbox: '紹介クレジットを使用（利用可能 {avail}）',
-+  payDemoInstantName: 'オンライン即時決済',
-+  payDemoInstantDesc: '即時納品（デモ）',
-   payBalanceName: 'ウォレット残高払い',
-   payBalanceDesc: '残高即時決済',
-   errCouponInvalid: 'クーポンは無効です',
-diff --git a/apps/web/classic/src/i18n/namespaces/storefront/ko.ts b/apps/web/classic/src/i18n/namespaces/storefront/ko.ts
-index 93035d5..c494911 100644
---- a/apps/web/classic/src/i18n/namespaces/storefront/ko.ts
-+++ b/apps/web/classic/src/i18n/namespaces/storefront/ko.ts
-@@ -47,6 +47,7 @@ export const storefrontKo: StorefrontDict = {
-   queryPasswordPlaceholder: '선택 사항 · 웹 주문 조회에만 사용',
-   paymentMethodTitle: '결제 수단',
-   loginToUse: '로그인 후 사용',
-+  demoInstantDesc: typeof __ACCTHUB_SANDBOX__ !== 'undefined' && __ACCTHUB_SANDBOX__ ? '즉시 데모 결제' : '',
-   extGatewayDesc: '온라인 결제',
-   couponLabel: '쿠폰 / 할인 코드(선택)',
-   couponPlaceholder: '예: WELCOME10',
-@@ -146,6 +147,8 @@ export const storefrontKo: StorefrontDict = {
-   bulkUpsellUnit: '',
-   bulkUpsellSuffix: ' 도매가 적용',
-   usePromoCheckbox: '추천 크레딧 사용 (사용 가능 {avail})',
-+  payDemoInstantName: '온라인 즉시 결제',
-+  payDemoInstantDesc: '즉시 발급(데모)',
-   payBalanceName: '지갑 잔액 결제',
-   payBalanceDesc: '잔액 즉시 차감',
-   errCouponInvalid: '사용할 수 없는 쿠폰입니다',
-diff --git a/apps/web/classic/src/i18n/namespaces/storefront/zh-CN.ts b/apps/web/classic/src/i18n/namespaces/storefront/zh-CN.ts
-index 6c5df71..054cc36 100644
---- a/apps/web/classic/src/i18n/namespaces/storefront/zh-CN.ts
-+++ b/apps/web/classic/src/i18n/namespaces/storefront/zh-CN.ts
-@@ -43,6 +43,8 @@ export const storefrontZhCN = {
-   queryPasswordPlaceholder: '可留空。口令仅用于网页查单',
-   paymentMethodTitle: '选择支付方式',
-   loginToUse: '点击登录使用',
-+  demoInstantDesc:
-+    typeof __ACCTHUB_SANDBOX__ !== 'undefined' && __ACCTHUB_SANDBOX__ ? '即付即发（模拟）' : '',
-   extGatewayDesc: '已启用扩展网关',
-   couponLabel: '优惠券 / 满减码（选填）',
-   couponPlaceholder: '例如：WELCOME10',
-@@ -142,6 +144,8 @@ export const storefrontZhCN = {
-   bulkUpsellUnit: '/件',
-   bulkUpsellSuffix: ' 阶梯结算',
-   usePromoCheckbox: '使用推广消费金抵扣（可用 {avail}）',
-+  payDemoInstantName: '在线极速收银台',
-+  payDemoInstantDesc: '即付即发（模拟）',
-   payBalanceName: '站内钱包余额支付',
-   payBalanceDesc: '余额秒付',
-   errCouponInvalid: '优惠券不可用',
-diff --git a/apps/web/classic/src/i18n/namespaces/storefront/zh-TW.ts b/apps/web/classic/src/i18n/namespaces/storefront/zh-TW.ts
-index c7f6a99..f5944eb 100644
---- a/apps/web/classic/src/i18n/namespaces/storefront/zh-TW.ts
-+++ b/apps/web/classic/src/i18n/namespaces/storefront/zh-TW.ts
-@@ -45,6 +45,8 @@ export const storefrontZhTW: StorefrontDict = {
-   queryPasswordPlaceholder: '可留空。口令僅用於網頁查單',
-   paymentMethodTitle: '選擇付款方式',
-   loginToUse: '點擊登入使用',
-+  demoInstantDesc:
-+    typeof __ACCTHUB_SANDBOX__ !== 'undefined' && __ACCTHUB_SANDBOX__ ? '即付即發（模擬）' : '',
-   extGatewayDesc: '已啟用擴充閘道',
-   couponLabel: '優惠券 / 滿減碼（選填）',
-   couponPlaceholder: '例如：WELCOME10',
-@@ -144,6 +146,8 @@ export const storefrontZhTW: StorefrontDict = {
-   bulkUpsellUnit: '/件',
-   bulkUpsellSuffix: ' 階梯結算',
-   usePromoCheckbox: '使用推廣消費金折抵（可用 {avail}）',
-+  payDemoInstantName: '線上極速收銀台',
-+  payDemoInstantDesc: '即付即發（模擬）',
-   payBalanceName: '站內錢包餘額支付',
-   payBalanceDesc: '餘額秒付',
-   errCouponInvalid: '優惠券不可用',
 diff --git a/apps/web/classic/src/main.tsx b/apps/web/classic/src/main.tsx
 index c6333f5..5c8ce1b 100644
 --- a/apps/web/classic/src/main.tsx
@@ -3964,7 +3841,7 @@ index baa47dd..5d624d4 100644
 +  });
 +}
 diff --git a/apps/web/classic/src/types/order.ts b/apps/web/classic/src/types/order.ts
-index e38f64a..ddaa7a0 100644
+index 544f1cb..4e50cac 100644
 --- a/apps/web/classic/src/types/order.ts
 +++ b/apps/web/classic/src/types/order.ts
 @@ -69,6 +69,9 @@ export interface PaymentIntentInfo {

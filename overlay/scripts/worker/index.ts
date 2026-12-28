@@ -1,3 +1,4 @@
+import { channelReturn, checkChannel } from '../../packages/returns/channels.ts';
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
@@ -21,6 +22,7 @@ import {
   guestProof,
   guestCheckout,
   guestQuote,
+  trialCoupons,
   guestReceipt,
   guestRoute,
   recoverGuest,
@@ -126,7 +128,13 @@ async function openShop(root: PostgresJsDatabase, input: z.infer<typeof login>, 
         const notes = products.find((p) => p.title === 'Notes')?.sku;
         if (!studio || !notes) throw new Error('演示商品不完整');
         await tx.execute(sql`insert into coupons(tenant,issued_by,code,cents,expires_at,quota,remaining)
-          values (${tenant},${admin.buyer},'BETA2',100,now()+interval '1 day',10,10)`);
+ values ${sql.join(
+   Array.from(
+     trialCoupons,
+     ([code, cents]) => sql`(${tenant},${admin.buyer},${code},${cents},now()+interval '1 day',10,10)`
+   ),
+   sql`,`
+ )}`);
         if (guest) {
           const item = products.find((p) => p.sku === guest.sku);
           const member = accounts.find((a) => a.role === 'member');
@@ -175,6 +183,18 @@ async function openShop(root: PostgresJsDatabase, input: z.infer<typeof login>, 
           await tx.execute(
             sql`insert into vouchers(tenant,digest,cents,issued_by) values(${tenant},${digest(voucher(tenant))},1000,${owner.buyer})`
           );
+          await configureAssets(tx, admin, {
+            sku: studio,
+            revision: 0,
+            days: 30,
+            devices: 1,
+            guide: '演示授权，支持续费',
+            filename: null,
+            digest: null,
+            downloads: 0,
+            downloadDays: 0,
+            updates: false,
+          });
           const end = new Date(Date.now() + 86400000).toISOString();
           await createGroup(tx, admin, { sku: notes, price: '590', goal: 2, deadline: end });
           const family = products.find((p) => p.title.startsWith('Netflix 4K 家庭组'));
@@ -233,11 +253,8 @@ async function settle(root: PostgresJsDatabase, { tenant, buyer }: SignedIn, id:
       }>(sql`select state,cents::text,checkout_id from checkout_payments
  where tenant=${tenant} and buyer=${buyer} and request_id=${id} and provider='alipay' for update`);
       if (!payment) return reply({ code: 'NOT_FOUND' }, 404);
-      if (payment.state === 'applied') return reply({ ok: true });
-      const [held] = await tx.execute(
-        sql`select 1 from checkouts where tenant=${tenant} and buyer=${buyer} and request_id=${payment.checkout_id} and state='pending' and expires_at>clock_timestamp() and price-promo_cents=${payment.cents} for update`
-      );
-      if (!held || payment.state !== 'pending') return reply({ code: 'CONFLICT' }, 409);
+      // 重放只确认原收据。过期、取消及库存变化交给共享收款事务裁决。
+      if (payment.state !== 'pending') return reply({ ok: true });
       // 仅演示库创建一笔完整的模拟渠道收据，金额以本人预留单为准。
       const [row] = await tx.execute<{
         id: string;
@@ -252,6 +269,34 @@ async function settle(root: PostgresJsDatabase, { tenant, buyer }: SignedIn, id:
     })
   );
 }
+// 仅替换外部渠道响应。退款申请、资金冻结、回查和记账共用主仓库实现。
+async function processRefund(root: PostgresJsDatabase, { tenant, buyer }: SignedIn) {
+  await withTenant(tenant, async () => {
+    const db = tenantDatabase(root);
+    const rows = await db.execute<{
+      id: string;
+      admin: string;
+    }>(sql`select r.receipt_id as id,a.buyer as admin from checkout_refunds r
+ join accounts a on a.tenant=r.tenant and a.role='admin'
+ join alipay_topups t on t.tenant=r.tenant and t.id=r.receipt_id and t.app_id='sandbox'
+ left join channel_returns c on c.tenant=r.tenant and c.topup=r.receipt_id and c.provider='alipay'
+ where r.tenant=${tenant} and r.buyer=${buyer} and r.provider='alipay'
+ and (r.destination is null or c.state='unknown') order by r.created_at limit 3`);
+    for (const r of rows) {
+      const source: Parameters<typeof checkChannel>[1] = {
+        tenant,
+        provider: 'alipay',
+        merchant: tenant,
+        platform: 'sandbox',
+        payee: tenant,
+        send: async () => ({}),
+        query: async (row) => ({ receipt: row.request_no, state: 'succeeded' }),
+      };
+      const state = await channelReturn(db, [source], { tenant, buyer: r.admin }, r.id, '演示自动审核');
+      if (state === 'unknown') await checkChannel(db, source, r.id);
+    }
+  });
+}
 const writes = new Set([
   '/api/auth/logout',
   '/api/redeem',
@@ -260,6 +305,9 @@ const writes = new Set([
   '/api/referrals/quote',
   '/api/checkout/preflight',
   '/api/assets/favorites',
+  '/api/assets/renew',
+  '/api/notifications/read',
+  '/api/notifications/watches',
   '/api/seats/language',
 ]);
 const trade =
@@ -282,7 +330,8 @@ export default {
         /^\/api\/(?:checkout(?:\/[a-f0-9-]{36}\/(?:payments|cancel))?|demo\/pay\/[a-f0-9-]{36})$/.test(
           pathname
         ) ||
-        /^\/api\/assets\/[a-f0-9-]{36}\/license$/.test(pathname) ||
+        /^\/api\/assets\/[a-f0-9-]{36}\/(?:license|renew)$/.test(pathname) ||
+        /^\/api\/refunds\/[a-f0-9-]{36}\/wallet$/.test(pathname) ||
         /^\/api\/support\/tickets(?:\/[1-9]\d{0,9})?$/.test(pathname) ||
         pathname === '/api/restock-alerts');
     if (request.method === 'POST') {
@@ -334,10 +383,6 @@ export default {
         const actor = !publicRead ? await session(platformDatabase(root), token) : undefined;
         const guest = actor?.slug.startsWith('g-');
         if (guest && !guestRoute(request.method, pathname)) return reply({ code: 'FORBIDDEN' }, 403);
-        if (guest && actor && pathname === '/api/refunds') {
-          const receipt = await guestReceipt(root, actor);
-          return reply(receipt.orders[0]?.state === 'refunded' ? [{ status: 'returned' }] : []);
-        }
         if (pathname === '/api/guest/receipt')
           return guest && actor
             ? reply(await guestReceipt(root, actor))
@@ -361,6 +406,8 @@ export default {
               ? await settle(root, actor, pathname.slice('/api/demo/pay/'.length))
               : await createApp(root).fetch(request);
         if (actor && order && response.ok) {
+          if (pathname.endsWith('/refund') || pathname.startsWith('/api/demo/pay/'))
+            await processRefund(root, actor);
           // 按交易推进时间线，同号重试可接管上次未完成的任务。空闲不查库。
           await withTenant(actor.tenant, async () => {
             for (let i = 0; i < 2; i++) {

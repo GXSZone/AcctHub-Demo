@@ -226,7 +226,13 @@ export async function classicBrowser(origin) {
       await confirmAction.click();
       const finished = await finish;
       assert.equal(finished.status(), 200);
-      assert.equal((await finished.json()).state, action === 'claim' ? 'claimed' : 'refunded');
+      const result = await finished.json();
+      assert.equal(result.state, action === 'claim' ? 'claimed' : 'refunded');
+      await page.locator('[data-guest-orders] summary').filter({ hasText: '订单详情' }).first().click();
+      const progress = page.locator('[data-order-progress="' + result.id + '"]');
+      await expect(progress).toContainText('已到账');
+      await expect(progress).toContainText(action === 'claim' ? '已领取' : '退款已发起');
+      if (action === 'refund') await expect(page.locator('[data-guest-orders]')).toContainText('已原路退回');
       await page.waitForLoadState('networkidle');
     }
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -246,6 +252,9 @@ export async function classicBrowser(origin) {
       await page.waitForLoadState('networkidle');
       if (role === 'admin') {
         await visit('/admin', 'admin-overview');
+        await page.locator('[data-tool="desk"]').click();
+        await expect(page.locator('[data-panel="desk"]')).toBeVisible();
+        await page.locator('[data-tool="desk"]').click();
         await expect(page.locator('main')).toContainText('运营概览');
       } else if (role === 'agent') {
         await visit('/agent', 'agent-portal');
@@ -264,6 +273,18 @@ export async function classicBrowser(origin) {
           await expect(nav).toHaveAttribute('aria-current', 'page');
           await page.waitForLoadState('networkidle');
           await shot(`${role}-${tab}`);
+          if (role === 'admin') {
+            const tools = page.locator('main [data-tool]');
+            for (const button of await tools.all()) {
+              const name = await button.getAttribute('data-tool');
+              await button.click();
+              const panel = page.locator(`[data-panel="${name}"]`);
+              await expect(panel).toBeVisible();
+              await page.waitForLoadState('networkidle');
+              await expect(panel.locator('[role="alert"]')).toHaveCount(0);
+              await button.click();
+            }
+          }
           if (role === 'agent' && tab === 'store_orders') {
             const retry = page.getByRole('button', { name: '补扣底价并发卡' });
             await expect(retry).toHaveCount(1);
@@ -291,8 +312,10 @@ export async function classicBrowser(origin) {
       await page.goto(origin + link);
       if (action === 'refund') {
         const coupon = page.locator('#order-coupon');
-        await coupon.fill('BETA2');
-        const quote = page.waitForResponse((r) => r.url().endsWith('/api/quote'));
+        await coupon.fill('BETA1，BETA2');
+        const quote = page.waitForResponse(
+          (r) => r.url().endsWith('/api/quote') && r.request().postDataJSON().coupon === 'BETA2'
+        );
         await coupon.press('Enter');
         assert.equal((await (await quote).json()).price, '3790');
         await expect(page.locator('main')).toContainText('37.90');
@@ -325,6 +348,21 @@ export async function classicBrowser(origin) {
     assert.equal(overview.counts.total, 2);
     await expect(page.locator('main')).toContainText('¥11.10');
     await shot('account-purchases');
+    await page.goto(origin + '/account/orders');
+    const rebuy = page.locator('main a[href$="?rebuy=1"]').first();
+    await expect(rebuy).toHaveAttribute('href', link + '?rebuy=1');
+    await rebuy.locator('xpath=ancestor::article').locator('button[aria-expanded=false]').first().click();
+    await expect(page.locator('main [data-order-progress]').first()).toContainText('已领取');
+    for (const [tool, url] of [
+      ['assets', '/api/assets?'],
+      ['inbox', '/api/notifications?'],
+      ['refunds', '/api/refunds'],
+    ]) {
+      const response = page.waitForResponse((r) => r.url().startsWith(origin + url));
+      await page.locator('[data-tool="' + tool + '"]').click();
+      assert.equal((await response).status(), 200);
+      await expect(page.locator('[data-panel="' + tool + '"]')).toBeVisible();
+    }
     await page.goto(origin + '/item/' + plus.sku);
     await page.click('[data-payment-method="wechat_demo"]');
     await page.locator('main button[type=submit]').last().click();
