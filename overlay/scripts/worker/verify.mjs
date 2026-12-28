@@ -416,7 +416,31 @@ export async function verify(origin, revision) {
   assert.equal(finalFunds.shops[0].adjustments, '51');
   context = seed;
   console.log('分店代收、两次半额原路退款、服务费尾差、权限和幂等核对通过');
-  await verifyMarket(call, { admin, agent, agentB, childB, member, isolated });
+  const standbySku = await verifyMarket(call, { admin, agent, agentB, childB, member, isolated });
+  const standbyRule = { branch: storeB.branch, sku: standbySku, merchant: storeB.branch, standby: true, revision: 0 };
+  await call(collection, standbyRule, admin);
+  const shopOffer = async () => (await call('/api/shops/' + childB.slug)).offers.find((p) => p.sku === standbySku);
+  context = seed + ':b';
+  assert.equal((await shopOffer()).collector, null);
+  await call('/api/branches/fees', { ...ruleB, sku: standbySku, bps: 0, fixed: '3000' }, admin);
+  const limited = await shopOffer();
+  assert.equal(limited.collector.standby, true);
+  const available = async () => (await call('/api/branches/funds', null, agentB)).available;
+  const prior = await available();
+  const visitorB = await call('/api/guest/start', { ...visitor, slug: childB.slug, secret: randomUUID(), sku: standbySku });
+  const standbyPurchase = { sku: standbySku, instant: true, expectedCents: limited.price, requestId: randomUUID(), collector: limited.collector.id };
+  await call('/api/checkout', standbyPurchase, visitorB.token, 409);
+  const settled = await complete({ ...standbyPurchase, acceptStandby: true }, visitorB.token);
+  assert.equal(settled.state, 'claimed');
+  assert.equal(await available(), prior);
+  const path = '/api/orders/' + settled.id + '/partial-refunds';
+  for (const expectedRefunded of ['0', '1950']) {
+    await call(path, { ...half, requestId: randomUUID(), expectedRefunded, cents: '1950' }, owner);
+    assert.equal(await available(), prior);
+  }
+  assert.equal((await call(path, null, owner)).refunded, '3900');
+  context = seed;
+  console.log('余额不足切换收款主体、买家确认、代收抵扣及分次退清通过');
   await call('/api/auth/logout', {}, member);
   await call('/api/auth/me', null, member, 401);
   console.log('演示登录、五种身份、跨店隔离、模拟购买、重复请求、退款、领取与退出通过');

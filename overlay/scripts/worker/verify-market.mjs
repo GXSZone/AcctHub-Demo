@@ -128,4 +128,7 @@ export async function verifyMarket(call, { admin, agent, agentB, childB, member,
   assert.equal(await stock(), 1);
   console.log('撤约后的跨店采购退款、重复确认及库存守恒通过');
   console.log('分店首次上架、跨场景隔离、两级转供、经营资金占用与释放、撤约后原单交付通过');
+  const special = await call(catalog, { ...product, title: '限额代收体验', price: '3900' }, b.token);
+  await approve(b, special.sku);
+  return special.sku;
 }
