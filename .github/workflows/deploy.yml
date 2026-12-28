@@ -1,0 +1,78 @@
+name: 官方体验站
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 */6 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: accthub-demo
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.AUTO_DEPLOY == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      WRANGLER_SEND_METRICS: "false"
+      GOMAXPROCS: "2"
+      RAYON_NUM_THREADS: "2"
+    steps:
+      - name: 核对公开源码与 CI
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo=GXSZone/AcctHub
+          sha=$(gh api "repos/$repo/commits/main" --jq .sha)
+          passed=$(gh run list --repo "$repo" --workflow ci.yml --branch main --event push --commit "$sha" --status success --json headSha --jq '.[0].headSha')
+          if [[ "$passed" != "$sha" ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then exit 0; fi
+            echo "源码尚未通过 CI"; exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            current=$(curl -fsS --max-time 12 https://accthub-demo.gxszone.workers.dev/readyz | jq -r 'select(.configured).revision')
+            if [[ "$current" == "$sha" ]]; then exit 0; fi
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: steps.source.outputs.sha != ''
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: steps.source.outputs.sha != ''
+        with:
+          repository: GXSZone/AcctHub
+          ref: ${{ steps.source.outputs.sha }}
+          path: .source
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        if: steps.source.outputs.sha != ''
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        if: steps.source.outputs.sha != ''
+        with:
+          node-version-file: .source/.node-version
+          cache: pnpm
+      - name: 装配并串行验证
+        if: steps.source.outputs.sha != ''
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          node prepare.mjs .source
+          pnpm --dir .build install --frozen-lockfile --ignore-scripts
+          pnpm --dir .build exec playwright install --with-deps chromium
+          pnpm run build
+          pnpm test
+      - name: 先验收预览站，再部署公开站
+        if: steps.source.outputs.sha != '' && vars.AUTO_DEPLOY == 'true'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: pnpm run publish

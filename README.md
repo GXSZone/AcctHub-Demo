@@ -1,0 +1,24 @@
+# AcctHub 官方体验站
+
+仅供维护者使用。商城、管理后台和代理中心的唯一源码在 [AcctHub](https://github.com/GXSZone/AcctHub)。[体验流程与资源限制](docs/worker-demo.md) · [本机收银台](docs/demo.md)
+
+## 本地验证
+
+将两个仓库放在同一个父目录，使用 Node 24.19.0、pnpm 10.34.9、Git 和 tar。提前准备 PostgreSQL 16 或本机 Docker 镜像 postgres:16-alpine。以下命令在当前私有仓库根目录执行。
+
+```shell
+pnpm install --frozen-lockfile --ignore-scripts
+node prepare.mjs ../AcctHub
+pnpm --dir .build install --frozen-lockfile --ignore-scripts
+pnpm --dir .build exec playwright install chromium
+pnpm run build
+pnpm test
+```
+
+装配只读取指定仓库的 HEAD 提交。每次装配会重新生成 .build，请勿在该目录保存凭据或手动修改源码。extension.patch 只存放接入体验站的差异，overlay 存放独有的组件、模拟接口和验证工具。补丁冲突会停止装配，应对照主仓库新接口修改对应补丁后重新验证。共用的页面样式请在公开仓库修改。
+
+## 发布
+
+确认两个 Worker 均已配置独立体验库绑定 DEMO_DATABASE_URL，且使用同一 Cloudflare 账户。部署沿用现有绑定，不取回或写入数据库凭据。在本机完成 Wrangler 与 GitHub CLI 登录，确认构建对应的公开主分支 CI 已通过后执行 `pnpm run publish`。先在预览站验证版本和交易流程，成功后更新公开站。单独修改私有扩展时也需要重新装配、构建并验证。
+
+私有仓库默认推送只验证。若要启用自动发布，请在 Actions 配置 CLOUDFLARE_ACCOUNT_ID、CLOUDFLARE_API_TOKEN 两个机密和变量 AUTO_DEPLOY=true。启用后可手动运行，推送到私有主分支也会触发。每六小时检查一次公开主分支，已部署同一源码版本时跳过。启用前核对私有 Actions 免费额度。
