@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { verifyMarket } from './verify-market.mjs';
 export async function verify(origin, revision) {
   const seed = randomBytes(32).toString('hex');
+  let context = seed;
   const call = async (path, body, token, status = 200) => {
     const response = await fetch(origin + path, {
       method: body ? 'POST' : 'GET',
       headers: {
         origin,
+        'X-Store-Context': context,
         'Content-Type': 'application/json',
         ...(token ? { authorization: `Bearer ${token}` } : {}),
       },
@@ -76,7 +79,7 @@ export async function verify(origin, revision) {
   await call(thread, { revision: 1, action: 'close' }, member, 409);
   await call(thread, { revision: 2, action: 'close' }, member);
   const agents = await call('/api/manage/distribution', null, admin);
-  assert.equal(agents.length, 1);
+  assert.equal(agents.length, 2);
   assert.equal(agents[0].revenue, '0');
   await call('/api/manage/distribution', null, member, 403);
   const info = await call('/api/auth/me', null, admin);
@@ -110,6 +113,22 @@ export async function verify(origin, revision) {
   await call('/api/auth/logout', {}, second.token);
   await call('/api/auth/logout', {}, child.token);
   assert.equal((await call('/api/auth/me', null, agent)).role, 'agent');
+  const agentB = await login('agentB');
+  const childB = await call('/api/demo/branch', {}, agentB);
+  assert.notEqual(childB.slug, child.slug);
+  assert.deepEqual(
+    (await call('/api/branches', null, agentB)).items.map((s) => s.slug),
+    [childB.slug]
+  );
+  const [waitingB] = (await call(desk, null, childB.token)).items;
+  assert.equal(waitingB.status, 'supply_reserved');
+  assert.notEqual(waitingB.id, waiting.id);
+  const deliverB = '/api/branches/orders/' + waitingB.id + '/deliver';
+  await call(deliverB, {}, agent, 403);
+  assert.equal((await call(deliverB, {}, agentB)).status, 'delivered');
+  assert.equal((await call('/api/store', null, agentB)).balance, before);
+  assert.deepEqual((await call(cashier, null, admin)).branches.sort(), ['a', 'b']);
+  console.log('两位代理的店铺、交付权限和采购扣款隔离通过');
   const groups = (await call('/api/groups', null, member)).items;
   const group = groups.find((g) => g.price === '590');
   assert.ok(group);
@@ -180,17 +199,27 @@ export async function verify(origin, revision) {
   console.log('迟到款重复回调、原路退回和批量续费重放核对通过');
   const visitor = {
     email: 'buyer@example.invalid',
-    slug: 'main',
+    slug,
     sku,
     secret: randomUUID(),
     password: randomUUID(),
   };
-  assert.deepEqual(await call('/api/site'), { slug: 'main' });
-  assert.equal((await call('/api/guest/policy?slug=main')).enabled, true);
-  const quote = await call('/api/guest/quote', { slug: 'main', sku, coupon: 'BETA2' });
+  assert.deepEqual(await call('/api/site'), { slug });
+  assert.equal((await call('/api/guest/policy?slug=' + slug)).enabled, true);
+  await call('/api/manage/guest-policy', { enabled: false, allowBranches: false, version: 0 }, admin);
+  assert.equal((await call('/api/guest/policy?slug=' + slug)).enabled, false);
+  await call('/api/guest/quote', { slug, sku }, null, 403);
+  await call('/api/guest/start', visitor, null, 403);
+  context = seed + ':a';
+  assert.equal((await call('/api/guest/policy?slug=' + child.slug)).enabled, false);
+  await call('/api/guest/start', { ...visitor, slug: child.slug }, null, 403);
+  context = seed;
+  await call('/api/manage/guest-policy', { enabled: true, allowBranches: true, version: 1 }, admin);
+  assert.equal((await call('/api/guest/policy?slug=' + slug)).enabled, true);
+  const quote = await call('/api/guest/quote', { slug, sku, coupon: 'BETA2' });
   assert.equal(quote.price, '1190');
   assert.equal(quote.pricing.discount, '100');
-  await call('/api/guest/quote', { slug: 'main', sku, coupon: 'NOPE' }, null, 409);
+  await call('/api/guest/quote', { slug, sku, coupon: 'NOPE' }, null, 409);
   const { token: guest } = await call('/api/guest/start', visitor);
   const purchase = { ...cmd, coupon: 'BETA2', expectedCents: quote.price, requestId: randomUUID() };
   await call('/api/demo/cashier', null, guest, 403);
@@ -200,7 +229,7 @@ export async function verify(origin, revision) {
     const reservation = await call('/api/checkout', input, token);
     assert.equal(reservation.requestId, input.requestId);
     assert.equal((await call('/api/checkout', input, token)).requestId, input.requestId);
-    await call('/api/checkout', { ...input, requestId: randomUUID() }, token, 409);
+    await call('/api/checkout', { ...input, requestId: randomUUID() }, token, 403);
     const intent = await call(
       `/api/checkout/${input.requestId}/payments`,
       { provider: 'alipay', cents: input.expectedCents },
@@ -217,9 +246,16 @@ export async function verify(origin, revision) {
   }
   const order = await complete(purchase, guest);
   await call(`/api/orders/${id}`, null, guest, 404);
-  const lookup = { slug: 'main', email: visitor.email, id: order.id, password: visitor.password };
+  const matching = await call('/api/manage/sales?q=' + order.id, null, admin);
+  assert.equal(matching.total, 1);
+  assert.equal(matching.items[0].price, quote.price);
+  context = randomBytes(32).toString('hex');
+  await call('/api/guest/receipt', null, guest, 401);
+  await call('/api/guest/policy?slug=' + slug, null, null, 404);
+  context = seed;
+  const lookup = { slug, email: visitor.email, id: order.id, password: visitor.password };
   await call('/api/guest/recover', { ...lookup, password: randomUUID() }, null, 401);
-  await call('/api/guest/recover', { ...lookup, slug: 'studio' }, null, 401);
+  await call('/api/guest/recover', { ...lookup, slug: 'studio' }, null, 403);
   const { token: found } = await call('/api/guest/recover', lookup);
   await call('/api/guest/receipt', null, guest, 401);
   const receipt = await call('/api/guest/receipt', null, found);
@@ -244,7 +280,7 @@ export async function verify(origin, revision) {
   assert.ok(support.id);
   const { token: other } = await call('/api/guest/start', {
     email: visitor.email,
-    slug: 'main',
+    slug,
     sku,
     secret: randomUUID(),
   });
@@ -257,7 +293,131 @@ export async function verify(origin, revision) {
   assert.equal(history[0].orderId, another.id);
   assert.equal(history[0].status, 'returned');
   console.log('游客免登录购买、优惠、查单、交付、售后与退款通过');
+  const fees = await call('/api/branches/fees', null, admin);
+  const storeB = fees.shops.find((shop) => shop.slug === childB.slug);
+  assert.ok(storeB);
+  const collection = '/api/branches/collection';
+  await call(collection, null, agentB, 403);
+  const settings = await call(collection, null, admin);
+  assert.equal(settings.shops.find((shop) => shop.slug === child.slug).merchant, null);
+  assert.equal(settings.shops.find((shop) => shop.slug === childB.slug).merchant, storeB.branch);
+  const binding = settings.rules.find((rule) => rule.branch === storeB.branch && rule.sku === sku);
+  assert.equal(binding.merchant, storeB.branch);
+  await call(
+    collection,
+    { branch: storeB.branch, sku, merchant: randomUUID(), revision: binding.revision },
+    admin,
+    409
+  );
+  const ruleB = {
+    branch: storeB.branch,
+    sku,
+    plan: null,
+    fixed: '0',
+    bps: 300,
+    cap: null,
+    revision: 0,
+    enabled: true,
+  };
+  await call('/api/branches/fees', ruleB, agentB, 403);
+  await call('/api/branches/fees', ruleB, admin);
+  await call('/api/branches/fees', ruleB, admin, 409);
+  context = seed + ':b';
+  assert.equal((await call('/api/site')).slug, childB.slug);
+  const listing = (await call('/api/shops/' + childB.slug)).offers.find((p) => p.sku === sku);
+  assert.equal(listing.instant, true);
+  assert.equal(listing.collector.id, slug.slice('demo-'.length));
+  assert.equal(listing.collector.name, 'AcctHub');
+  const cancelled = (await call('/api/guest/start', { ...visitor, slug: childB.slug, secret: randomUUID() }))
+    .token;
+  const branchOrder = {
+    sku,
+    instant: true,
+    expectedCents: listing.price,
+    requestId: randomUUID(),
+    collector: listing.collector.id,
+  };
+  // 主体缺失或被替换时不得占用采购款，代收订单不得改走其他渠道或部分金额。
+  for (const collector of [undefined, randomUUID()]) {
+    await call('/api/checkout', { ...branchOrder, collector }, cancelled, 409);
+    assert.equal((await call('/api/branches/funds', null, agentB)).available, before);
+  }
+  await call('/api/checkout', branchOrder, cancelled);
+  await call(
+    `/api/checkout/${branchOrder.requestId}/payments`,
+    { provider: 'stripe', cents: listing.price },
+    cancelled,
+    409
+  );
+  await call(
+    `/api/checkout/${branchOrder.requestId}/payments`,
+    { provider: 'alipay', cents: '500' },
+    cancelled,
+    409
+  );
+  assert.equal((await call('/api/store', null, agentB)).balance, '2369');
+  const heldFunds = await call('/api/branches/funds', null, agentB);
+  assert.equal(heldFunds.available, '2369');
+  assert.equal(heldFunds.procurement, '1290');
+  assert.equal(heldFunds.fees, '51');
+  for (let i = 0; i < 2; i++) await call(`/api/checkout/${branchOrder.requestId}/cancel`, {}, cancelled);
+  assert.equal((await call('/api/store', null, agentB)).balance, before);
+  const restored = await call('/api/branches/funds', null, agentB);
+  assert.equal(restored.procurement, '0');
+  assert.equal(restored.fees, '0');
+  assert.equal(restored.available, before);
+  const branchGuest = (
+    await call('/api/guest/start', { ...visitor, slug: childB.slug, secret: randomUUID() })
+  ).token;
+  const branchSale = await complete({ ...branchOrder, requestId: randomUUID() }, branchGuest);
+  assert.equal(branchSale.state, 'claimed');
+  context = seed;
+  assert.equal((await call('/api/store', null, agentB)).balance, '2369');
+  assert.equal((await call('/api/store', null, agent)).balance, '3120');
+  const delivered = (await call(desk, null, childB.token)).items.find((o) => o.id === branchSale.id);
+  assert.equal(delivered.status, 'delivered');
+  console.log('主店游客策略、分店购买、服务费释放、上游采购与自动交付联动通过');
+  context = seed + ':b';
+  const partial = '/api/orders/' + branchSale.id + '/partial-refunds';
+  const owner = childB.token;
+  const summary = await call(partial, null, owner);
+  assert.equal(summary.channel, '1690');
+  assert.equal(summary.wallet, '0');
+  assert.equal(summary.canRefund, true);
+  assert.equal((await call(partial, null, branchGuest)).canRefund, false);
+  await call(partial, null, admin, 404);
+  const half = { requestId: randomUUID(), reason: '体验分次原路退款', cents: '845', expectedRefunded: '0' };
+  await call(partial, half, branchGuest, 403);
+  for (let i = 0; i < 2; i++) {
+    const refunded = await call(partial, half, owner);
+    assert.equal(refunded.refunded, '845');
+    assert.equal(refunded.available, '845');
+    assert.equal(refunded.history.length, 1);
+  }
+  const check = '/api/partial-refunds/' + half.requestId + '/check';
+  assert.equal((await call(check, {}, owner)).held, '0');
+  const halfFunds = await call('/api/branches/funds', null, agentB);
+  assert.equal(halfFunds.available, '2394');
+  assert.equal(halfFunds.adjustments, '25');
+  await call(partial, { ...half, requestId: randomUUID() }, owner, 409);
+  await call(partial, { ...half, requestId: randomUUID(), expectedRefunded: '845' }, owner);
+  const final = await call(partial, null, branchGuest);
+  assert.equal(final.refunded, '1690');
+  assert.equal(final.available, '0');
+  assert.equal(final.history.length, 2);
+  assert.ok(
+    final.history.every(
+      (entry) => entry.channel === '845' && entry.wallet === '0' && entry.state === 'succeeded'
+    )
+  );
+  const finalFunds = await call('/api/branches/funds', null, agentB);
+  assert.equal(finalFunds.available, '2420');
+  assert.equal(finalFunds.adjustments, '51');
+  assert.equal(finalFunds.shops[0].adjustments, '51');
+  context = seed;
+  console.log('分店代收、两次半额原路退款、服务费尾差、权限和幂等核对通过');
+  await verifyMarket(call, { admin, agent, agentB, childB, member, isolated });
   await call('/api/auth/logout', {}, member);
   await call('/api/auth/me', null, member, 401);
-  console.log('演示登录、三角色、跨店隔离、模拟购买、重复请求、退款、领取与退出通过');
+  console.log('演示登录、五种身份、跨店隔离、模拟购买、重复请求、退款、领取与退出通过');
 }

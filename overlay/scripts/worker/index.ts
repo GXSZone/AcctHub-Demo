@@ -19,35 +19,26 @@ import { processNext } from '../../packages/jobs/timeline.ts';
 import { post } from '../../packages/ledger/index.ts';
 import { configure } from '../../packages/pricing/index.ts';
 import { Conflict } from '../../packages/store/index.ts';
+import { decideListing } from '../../packages/store/listings.ts';
+import { invitation } from '../../packages/store/partnerships.ts';
 import { openCheckout } from '../../packages/store/checkout.ts';
 import { authorizeSupply } from '../../packages/store/consignment.ts';
 import { approve, configureLimit } from '../../packages/store/fulfillment.ts';
 import { preparePayment, receive } from '../../packages/store/tenders.ts';
-import {
-  type Guest,
-  guestAlias,
-  guestShop,
-  guestProof,
-  guestCheckout,
-  guestQuote,
-  trialCoupons,
-  guestReceipt,
-  guestRoute,
-  recoverGuest,
-  start,
-} from './guest.ts';
+import { receiptActor } from '../../packages/identity/receipt.ts';
+import { startGuest, recoverGuest, trialCoupons } from './guest.ts';
 import { products } from './products.ts';
 
 type Env = { DEMO_DATABASE_URL: string; DEMO_REVISION?: string };
 const login = z.strictObject({
   seed: z.string().regex(/^[a-f0-9]{64}$/),
-  role: z.enum(['member', 'admin', 'agent']),
+  role: z.enum(['member', 'admin', 'agent', 'agentB']),
 });
 const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
 const reply = (value: unknown, status = 200) => Response.json(value, { status, headers });
 const digest = (s: string) => createHash('sha256').update(s).digest('hex');
 export function actorFor(seed: string, day: string) {
-  const hex = digest(`market5|${day}|${seed}`);
+  const hex = digest(`market7|${day}|${seed}`);
   return hex.slice(0, 32).replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12})$/, '$1-$2-4$3-8$4-$5');
 }
 export function database(raw: string) {
@@ -72,6 +63,7 @@ export function database(raw: string) {
   });
 }
 
+const branchId = (parent: string, store: 'a' | 'b') => actorFor('branch:' + store, parent);
 const provider = z.enum(['Stripe', 'Alipay', 'Epay', 'USDT']);
 const voucher = (tenant: string) => digest(`voucher:${tenant}`).slice(0, 36).toUpperCase();
 
@@ -99,15 +91,30 @@ async function cashier(root: PostgresJsDatabase, actor: SignedIn, request: Reque
       const [unused] = await tx.execute(
         sql`select 1 from vouchers where tenant=${tenant} and digest=${digest(voucher(tenant))} and redeemed_by is null`
       );
-      return reply({ paid, code: unused ? voucher(tenant) : null });
+      const stores = await tx.execute<{ branch: string }>(
+        sql`select branch from branches where parent=${tenant} and branch in (${branchId(tenant, 'a')},${branchId(tenant, 'b')})`
+      );
+      const branches = stores.map((row) => (row.branch === branchId(tenant, 'a') ? 'a' : 'b'));
+      return reply({
+        paid,
+        code: unused ? voucher(tenant) : null,
+        branches,
+        shops: {
+          main: actor.slug,
+          a: branches.includes('a') ? 'sub-a-' + tenant : null,
+          b: branches.includes('b') ? 'sub-b-' + tenant : null,
+        },
+      });
     })
   );
 }
 
-async function openShop(root: PostgresJsDatabase, input: z.infer<typeof login>, guest?: Guest) {
-  const day = new Date().toISOString().slice(0, 10);
-  const tenant = actorFor(input.seed, day);
-  const proof = guest ? await guestProof(tenant, guest) : null;
+type Scenario = { tenant: string; day: string };
+async function openShop(
+  root: PostgresJsDatabase,
+  { tenant, day }: Scenario,
+  role?: z.infer<typeof login>['role']
+) {
   return withTenant(tenant, () =>
     tenantDatabase(root).transaction(async (tx) => {
       // 同一随机种子按日独立建店。禁止使用正式库、管理账号或关闭行级隔离的环境。
@@ -122,13 +129,13 @@ async function openShop(root: PostgresJsDatabase, input: z.infer<typeof login>, 
      on conflict(scope) do update set attempts=auth_limits.attempts+1 where auth_limits.attempts<300 returning attempts`);
         if (!quota.length) return reply({ code: 'RATE_LIMITED' }, 429);
         await tx.execute(
-          sql`insert into tenants(tenant,slug) values (${tenant},${guest ? guestShop(day, tenant) : `demo-${tenant}`})`
+          sql`insert into tenants(tenant,slug,brand,announcement) values (${tenant},${`demo-${tenant}`},'AcctHub','演示商城 · 仅供体验，请勿提交真实资料或资金。每日 UTC 00:00 重置。')`
         );
         const accounts = await tx.execute<{
           buyer: string;
           role: string;
         }>(sql`insert into accounts(tenant,email,password_hash,role)
-      select ${tenant},name||'@example.invalid','-',name from unnest(array['member','admin','agent']) name returning buyer,role`);
+      select ${tenant},name||'@example.invalid','-',case when name='agentb' then 'agent' else name end from unnest(array['member','admin','agent','agentb']) name returning buyer,role`);
         const owner = accounts.find((a) => a.role === 'admin');
         if (!owner) throw new Error('缺少演示商家');
         const admin = { tenant, buyer: owner.buyer, role: 'admin' as const };
@@ -143,95 +150,63 @@ async function openShop(root: PostgresJsDatabase, input: z.infer<typeof login>, 
    ),
    sql`,`
  )}`);
-        if (guest) {
-          const item = products.find((p) => p.sku === guest.sku);
-          const member = accounts.find((a) => a.role === 'member');
-          if (!item?.available || !member) throw new Error('缺少游客商品');
-          // 每份凭证只创建一件库存。仅模拟渠道确认后入账。
-          await tx.execute(
-            sql`update accounts set email=${guestAlias(guest)},password_hash=${proof} where tenant=${tenant} and buyer=${member.buyer}`
-          );
-          await tx.execute(
-            sql`insert into offers(tenant,sku,title,price,cost,available) values (${tenant},${item.sku},${item.title},${item.price},200,1)`
-          );
-          await post(tx, tenant, 'opening', 'inventory', 'equity', 200n);
-
-          await configureAssets(tx, admin, {
-            sku: item.sku,
-            revision: 0,
-            days: 1,
-            devices: 1,
-            guide: '仅用于演示的数字许可',
-            filename: null,
-            digest: null,
-            downloads: 0,
-            downloadDays: 0,
-            updates: false,
-          });
-        } else {
-          const flash = crypto.randomUUID();
-          const rows = products.map(
-            (p) =>
-              sql`(${tenant},${p.sku},${p.title},${p.price},200,${p.available},${p.category},${p.description},${p.featured},${p.priority},${JSON.stringify(p.tags)}::jsonb,${JSON.stringify(p.translations)}::jsonb)`
-          );
-          await tx.execute(
-            sql`insert into offers(tenant,sku,title,price,cost,available,category,description,featured,priority,tags,translations) values ${sql.join(rows, sql`,`)}`
-          );
-          await tx.execute(
-            sql`insert into offers(tenant,sku,title,price,cost,available) values (${tenant},${flash},'Canvas',990,200,3)`
-          );
-          await post(
-            tx,
-            tenant,
-            'opening',
-            'inventory',
-            'equity',
-            BigInt(products.reduce((sum, p) => sum + p.available, 3)) * 200n
-          );
-          await tx.execute(
-            sql`insert into vouchers(tenant,digest,cents,issued_by) values(${tenant},${digest(voucher(tenant))},1000,${owner.buyer})`
-          );
-          await configureAssets(tx, admin, {
-            sku: studio,
-            revision: 0,
-            days: 30,
-            devices: 1,
-            guide: '演示授权，支持续费',
-            filename: null,
-            digest: null,
-            downloads: 0,
-            downloadDays: 0,
-            updates: false,
-          });
-          const end = new Date(Date.now() + 86400000).toISOString();
-          await createGroup(tx, admin, { sku: notes, price: '590', goal: 2, deadline: end });
-          const family = products.find((p) => p.title.startsWith('Netflix 4K 家庭组'));
-          if (!family) throw new Error('缺少拼团演示商品');
-          await createGroup(tx, admin, { sku: family.sku, price: '1990', goal: 2, deadline: end });
-          await createBundle(tx, admin, { title: 'Studio + Notes', price: '1590', skus: [studio, notes] });
-          await configure(tx, admin, {
-            sku: flash,
-            version: 1,
-            mode: 'flash',
-            starts: new Date(Date.now() - 60000).toISOString(),
-            ends: end,
-            quota: 3,
-            price: '490',
-          });
-          for (const { buyer } of accounts)
-            await post(tx, tenant, `receipt:${buyer}`, 'cash', `wallet:${buyer}`, 5000n);
-        }
+        const flash = crypto.randomUUID();
+        const rows = products.map(
+          (p) =>
+            sql`(${tenant},${p.sku},${p.title},${p.price},200,${p.available},${p.category},${p.description},${p.featured},${p.priority},${JSON.stringify(p.tags)}::jsonb,${JSON.stringify(p.translations)}::jsonb,${p.instant ?? false})`
+        );
+        await tx.execute(
+          sql`insert into offers(tenant,sku,title,price,cost,available,category,description,featured,priority,tags,translations,instant) values ${sql.join(rows, sql`,`)}`
+        );
+        await tx.execute(
+          sql`insert into offers(tenant,sku,title,price,cost,available) values (${tenant},${flash},'Canvas',990,200,3)`
+        );
+        await post(
+          tx,
+          tenant,
+          'opening',
+          'inventory',
+          'equity',
+          BigInt(products.reduce((sum, p) => sum + p.available, 3)) * 200n
+        );
+        await tx.execute(
+          sql`insert into vouchers(tenant,digest,cents,issued_by) values(${tenant},${digest(voucher(tenant))},1000,${owner.buyer})`
+        );
+        await configureAssets(tx, admin, {
+          sku: studio,
+          revision: 0,
+          days: 30,
+          devices: 1,
+          guide: '演示授权，支持续费',
+          filename: null,
+          digest: null,
+          downloads: 0,
+          downloadDays: 0,
+          updates: false,
+        });
+        const end = new Date(Date.now() + 86400000).toISOString();
+        await createGroup(tx, admin, { sku: notes, price: '590', goal: 2, deadline: end });
+        const family = products.find((p) => p.title.startsWith('Netflix 4K 家庭组'));
+        if (!family) throw new Error('缺少拼团演示商品');
+        await createGroup(tx, admin, { sku: family.sku, price: '1990', goal: 2, deadline: end });
+        await createBundle(tx, admin, { title: 'Studio + Notes', price: '1590', skus: [studio, notes] });
+        await configure(tx, admin, {
+          sku: flash,
+          version: 1,
+          mode: 'flash',
+          starts: new Date(Date.now() - 60000).toISOString(),
+          ends: end,
+          quota: 3,
+          price: '490',
+        });
+        for (const { buyer } of accounts)
+          await post(tx, tenant, `receipt:${buyer}`, 'cash', `wallet:${buyer}`, 5000n);
       }
+      if (!role) return reply({ ok: true });
       const [actor] = await tx.execute<{ buyer: string }>(
-        sql`select buyer from accounts where tenant=${tenant} and role=${input.role} and not suspended`
+        sql`select buyer from accounts where tenant=${tenant} and email=${role.toLowerCase() + '@example.invalid'} and role=${role === 'agentB' ? 'agent' : role} and not suspended`
       );
       if (!actor) return reply({ code: 'UNAUTHORIZED' }, 401);
-      if (guest) {
-        const [match] = await tx.execute(
-          sql`select 1 from accounts where tenant=${tenant} and buyer=${actor.buyer} and email=${guestAlias(guest)} and password_hash=${proof}`
-        );
-        if (!match) return reply({ code: 'CONFLICT' }, 409);
-      }
       await tx.execute(sql`delete from sessions where tenant=${tenant} and buyer=${actor.buyer}`);
       const token = await issueSession(tx, tenant, actor.buyer);
       await tx.execute(
@@ -241,11 +216,15 @@ async function openShop(root: PostgresJsDatabase, input: z.infer<typeof login>, 
     })
   );
 }
-// 每家演示店每天至多发起 60 次下单尝试。已创建订单的领取与退款不受此限。
-async function reserveDemoAttempt(root: PostgresJsDatabase, tenant: string) {
+// 交易和经营写操作各有独立额度。已创建订单的领取与退款不受此限。
+async function reserveDemoAttempt(
+  root: PostgresJsDatabase,
+  tenant: string,
+  scope: 'orders' | 'shop' = 'orders'
+) {
   return withTenant(tenant, () =>
     tenantDatabase(root).execute(sql`insert into auth_limits(scope,attempts,expires_at)
- values(${`orders:${tenant}`},1,now()+interval '1 day')
+ values(${`${scope}:${tenant}`},1,now()+interval '1 day')
  on conflict(scope) do update set attempts=auth_limits.attempts+1 where auth_limits.attempts<60 returning attempts`)
   );
 }
@@ -262,26 +241,45 @@ async function payReceipt(tx: PostgresJsDatabase, tenant: string, buyer: string,
  values(${tenant},${buyer},${id},${tenant},'sandbox',${tenant},${cents},'paid',${id},clock_timestamp()) returning id,tenant,buyer,request_id,cents::text`);
   await receive(tx, 'alipay', row);
 }
-async function settle(root: PostgresJsDatabase, { tenant, buyer }: SignedIn, id: string) {
+async function settle(
+  root: PostgresJsDatabase,
+  { tenant, buyer }: Pick<SignedIn, 'tenant' | 'buyer'>,
+  id: string
+) {
   if (!z.uuid().safeParse(id).success) return reply({ code: 'INVALID' }, 400);
-  return withTenant(tenant, () =>
-    tenantDatabase(root).transaction(async (tx) => {
-      const [payment] = await tx.execute<{
-        state: string;
-        cents: string;
-        checkout_id: string;
-      }>(sql`select state,cents::text,checkout_id from checkout_payments
+  // 与正式回调相同，先按凭证买家锁定付款单，再在同一事务内核销跨店采购。
+  return platformDatabase(root).transaction(async (tx) => {
+    const [payment] = await tx.execute<{
+      state: string;
+      cents: string;
+      checkout_id: string;
+    }>(sql`select state,cents::text,checkout_id from checkout_payments
  where tenant=${tenant} and buyer=${buyer} and request_id=${id} and provider='alipay' for update`);
-      if (!payment) return reply({ code: 'NOT_FOUND' }, 404);
-      // 重放只确认原收据。过期、取消及库存变化交给共享收款事务裁决。
-      if (payment.state !== 'pending') return reply({ ok: true });
-      await payReceipt(tx, tenant, buyer, id, payment.cents);
-      return reply({ ok: true });
-    })
-  );
+    if (!payment) return reply({ code: 'NOT_FOUND' }, 404);
+    // 重放只确认原收据。过期、取消及库存变化交给共享收款事务裁决。
+    if (payment.state !== 'pending') return reply({ ok: true });
+    await payReceipt(tx, tenant, buyer, id, payment.cents);
+    return reply({ ok: true });
+  });
 }
 // 仅替换外部渠道响应。退款申请、资金冻结、回查和记账共用主仓库实现。
-async function processRefund(root: PostgresJsDatabase, { tenant, buyer }: SignedIn) {
+function sandboxChannel(tenant: string): Parameters<typeof checkChannel>[1] {
+  return {
+    tenant,
+    provider: 'alipay',
+    merchant: tenant,
+    platform: 'sandbox',
+    payee: tenant,
+    partialRefunds: true,
+    send: async () => ({}),
+    query: async (row) => ({ receipt: row.request_no, state: 'succeeded' }),
+  };
+}
+
+async function processRefund(
+  root: PostgresJsDatabase,
+  { tenant, buyer }: Pick<SignedIn, 'tenant' | 'buyer'>
+) {
   await withTenant(tenant, async () => {
     const db = tenantDatabase(root);
     const rows = await db.execute<{
@@ -294,38 +292,32 @@ async function processRefund(root: PostgresJsDatabase, { tenant, buyer }: Signed
  where r.tenant=${tenant} and r.buyer=${buyer} and r.provider='alipay'
  and (r.destination is null or c.state='unknown') order by r.created_at limit 3`);
     for (const r of rows) {
-      const source: Parameters<typeof checkChannel>[1] = {
-        tenant,
-        provider: 'alipay',
-        merchant: tenant,
-        platform: 'sandbox',
-        payee: tenant,
-        send: async () => ({}),
-        query: async (row) => ({ receipt: row.request_no, state: 'succeeded' }),
-      };
+      const source = sandboxChannel(tenant);
       const state = await channelReturn(db, [source], { tenant, buyer: r.admin }, r.id, '演示自动审核');
       if (state === 'unknown') await checkChannel(db, source, r.id);
     }
   });
 }
 // 体验站按代理建立独立分店。仅处理由当天体验登录创建的代理，不接受调用方指定的店铺或身份。
-async function demoBranch(root: PostgresJsDatabase, actor: SignedIn) {
+async function demoBranch(root: PostgresJsDatabase, actor: SignedIn, provision = false) {
   const { tenant, buyer } = actor;
   if (actor.role !== 'agent' || actor.slug !== 'demo-' + tenant) return reply({ code: 'FORBIDDEN' }, 403);
-  const slug = 'sub-' + tenant;
-  const child = actorFor('branch:' + tenant, 'shop');
+  const second = actor.email === 'agentb@example.invalid';
+  const slug = (second ? 'sub-b-' : 'sub-a-') + tenant;
+  const child = branchId(tenant, second ? 'b' : 'a');
+  const brand = second ? '微光数字商店' : '星尘 AI 研选社';
   return platformDatabase(root).transaction(async (tx) => {
     const [owner] = await tx.execute(
       sql`select buyer from accounts where tenant=${tenant} and buyer=${buyer} and role='agent' and not suspended and current_database()='accthub_demo' and current_user='accthub_runtime' and row_security_active('purchases') for update`
     );
     if (!owner) return reply({ code: 'FORBIDDEN' }, 403);
     const [created] = await tx.execute(
-      sql`insert into tenants(tenant,slug,brand) values(${child},${slug},'星尘 AI 研选社') on conflict(tenant) do nothing returning tenant`
+      sql`insert into tenants(tenant,slug,brand) values(${child},${slug},${brand}) on conflict(tenant) do nothing returning tenant`
     );
     let administrator: string;
     if (created) {
       const [admin] = await tx.execute<{ buyer: string }>(
-        sql`insert into accounts(tenant,email,password_hash,role) values(${child},'agent@example.invalid','-','admin') returning buyer`
+        sql`insert into accounts(tenant,email,password_hash,role) values(${child},${actor.email},'-','admin') returning buyer`
       );
       await tx.execute(
         sql`insert into branches(parent,agent,branch,administrator) values(${tenant},${buyer},${child},${admin.buyer})`
@@ -336,8 +328,24 @@ async function demoBranch(root: PostgresJsDatabase, actor: SignedIn) {
       await tx.execute(
         sql`insert into offers(tenant,sku,title,price,cost,available,instant) values(${child},${sample.sku},${sample.title},1690,${sample.price},3,true)`
       );
+      const [reviewer] = await tx.execute<{ buyer: string }>(
+        sql`select buyer from accounts where tenant=${tenant} and email='admin@example.invalid' and role='admin' and not suspended`
+      );
+      if (!reviewer) throw new Error('缺少上架审核人');
+      await decideListing(
+        tx,
+        { tenant, buyer: reviewer.buyer, role: 'admin' },
+        {
+          branch: child,
+          sku: sample.sku,
+          version: 1,
+          approve: true,
+          note: '演示商品首发审核',
+        }
+      );
       await post(tx, child, 'opening', 'inventory', 'equity', BigInt(sample.price) * 3n);
       await authorizeSupply(tx, actor, {
+        branch: child,
         sku: sample.sku,
         source: sample.sku,
         cents: sample.price,
@@ -350,16 +358,33 @@ async function demoBranch(root: PostgresJsDatabase, actor: SignedIn) {
       const shopper = { tenant: child, buyer: customer.buyer };
       const requestId = crypto.randomUUID();
       await configureLimit(tx, manager, { version: 0, minutes: 60, capacity: 0, reviewCents: '1' });
-      await openCheckout(tx, shopper, { sku: sample.sku, requestId, instant: true, expectedCents: '1690' });
-      const attempt = await preparePayment(tx, shopper, requestId, { provider: 'alipay', cents: '1690' });
-      await payReceipt(tx, child, customer.buyer, attempt.requestId, '1690');
+      if (second) {
+        // 代收授权只允许主店写入。分店使用专属模拟商户，不与主店或其他分店共用。
+        await bindAgentTenant(tx, tenant);
+        await tx.execute(sql`insert into collection_rules(tenant,branch,sku,actor,merchant,revision)
+          values(${tenant},${child},${sample.sku},${reviewer.buyer},${child},1)`);
+      }
+      await platformDatabase(tx).transaction(async (checkout) => {
+        await openCheckout(checkout, shopper, {
+          sku: sample.sku,
+          requestId,
+          instant: true,
+          expectedCents: '1690',
+          ...(second ? { collector: tenant } : {}),
+        });
+        const attempt = await preparePayment(checkout, shopper, requestId, {
+          provider: 'alipay',
+          cents: '1690',
+        });
+        await payReceipt(checkout, child, customer.buyer, attempt.requestId, '1690');
+      });
+      await bindAgentTenant(tx, child);
       const [sale] = await tx.execute<{ id: string }>(
         sql`select id from purchases where tenant=${child} and buyer=${customer.buyer} and request_id=${requestId}`
       );
       if (!sale || !(await approve(tx, manager, sale.id, '分店订单已通过审核')))
         throw new Error('分店订单未进入待供货状态');
       await configureLimit(tx, manager, { version: 1, minutes: 60, capacity: 0, reviewCents: '0' });
-      await bindAgentTenant(tx, child);
     } else {
       const [shop] = await tx.execute<{ administrator: string }>(
         sql`select administrator from branches where parent=${tenant} and agent=${buyer} and branch=${child}`
@@ -369,9 +394,10 @@ async function demoBranch(root: PostgresJsDatabase, actor: SignedIn) {
       await bindAgentTenant(tx, child);
     }
     const [manager] = await tx.execute<{ buyer: string }>(
-      sql`select buyer from accounts where tenant=${child} and buyer=${administrator} and role='admin' and not suspended and email='agent@example.invalid'`
+      sql`select buyer from accounts where tenant=${child} and buyer=${administrator} and role='admin' and not suspended and email=${actor.email}`
     );
     if (!manager) return reply({ code: 'FORBIDDEN' }, 403);
+    if (provision) return reply({ ok: true });
     const token = await issueSession(tx, child, manager.buyer);
     await tx.execute(
       sql`update sessions set expires_at=least(expires_at,((now() at time zone 'UTC')::date+1)::timestamp at time zone 'UTC') where tenant=${child} and digest=${digest(token)}`
@@ -381,12 +407,15 @@ async function demoBranch(root: PostgresJsDatabase, actor: SignedIn) {
 }
 const writes = new Set([
   '/api/demo/branch',
+  '/api/branches/fees',
+  '/api/branches/plan',
+  '/api/branches/prepurchases',
+  '/api/branches/prepurchases/policy',
   '/api/branches/desk/preferences',
   '/api/branches/desk/prices',
   '/api/branches/desk/customize',
   '/api/manage/coupons',
   '/api/manage/guest-policy',
-
   '/api/auth/logout',
   '/api/redeem',
   '/api/demo/cashier',
@@ -401,6 +430,10 @@ const writes = new Set([
 ]);
 const trade =
   /^\/api\/(?:orders(?:\/[a-f0-9-]{36}\/(?:claim|refund))?|groups\/[a-f0-9-]{36}\/join|bundles\/[a-f0-9-]{36}\/buy|pricing\/checkout)$/;
+const shopOperation =
+  /^\/api\/(?:partnerships(?:\/[a-f0-9-]{36}\/(?:accept|end))?|manage\/(?:listings(?:\/copy)?|products(?:\/[a-f0-9-]{36}\/archive)?))$/;
+const partialRefund =
+  /^\/api\/(?:orders\/[a-f0-9-]{36}\/partial-refunds|partial-refunds\/[a-f0-9-]{36}\/check)$/;
 export default {
   async fetch(request: Request, env: Env) {
     const { pathname, origin } = new URL(request.url);
@@ -415,19 +448,31 @@ export default {
       });
     if (request.method === 'GET' && pathname === '/api/oidc/status')
       return reply({ enabled: false, linked: false });
-    if (request.method === 'GET' && pathname === '/api/shops/main')
-      return reply({
-        offers: products,
-        brand: 'AcctHub',
-        announcement: '演示商城 · 仅供体验，请勿提交真实资料或资金。每日 UTC 00:00 重置。',
-        paused: false,
-      });
-    if (request.method === 'GET' && pathname === '/api/shops/main/articles') return reply([]);
-    if (request.method === 'GET' && pathname === '/api/site') return reply({ slug: 'main' });
-    if (request.method === 'GET' && pathname === '/api/guest/policy')
-      return reply({ enabled: true, overrides: {}, methods: [] });
+    const day = new Date().toISOString().slice(0, 10);
+    const context = request.headers.get('X-Store-Context')?.match(/^([a-f0-9]{64})(?::([ab]))?$/);
+    const branch = context?.[2] === 'a' || context?.[2] === 'b' ? context[2] : undefined;
+    const parent = context ? actorFor(context[1], day) : undefined;
+    const tenant = branch && parent ? branchId(parent, branch) : parent;
+    const slug = parent ? (branch ? 'sub-' + branch + '-' : 'demo-') + parent : undefined;
+    if (request.method === 'GET' && pathname === '/api/site')
+      return slug ? reply({ slug }) : reply({ code: 'INVALID' }, 400);
+    const publicShop =
+      request.method === 'GET' &&
+      (pathname.startsWith('/api/shops/') ||
+        pathname === '/api/guest/policy' ||
+        pathname === '/api/guest/form');
+    if (publicShop) {
+      const requested = pathname.startsWith('/api/shops/')
+        ? pathname.split('/')[3]
+        : new URL(request.url).searchParams.get('slug');
+      if (!slug || (requested !== slug && requested !== 'sub-a-' + parent && requested !== 'sub-b-' + parent))
+        return reply({ code: 'NOT_FOUND' }, 404);
+    }
     const guestPost = request.method === 'POST' && /^\/api\/guest\/(?:start|recover|quote)$/.test(pathname);
     const signin = pathname === '/api/demo/login' && request.method === 'POST';
+    const partial = partialRefund.test(pathname);
+    const collection = pathname === '/api/branches/collection';
+    const operating = partial || collection || shopOperation.test(pathname);
     if (!pathname.startsWith('/api/') || !/^[/a-zA-Z0-9_-]+$/.test(pathname))
       return reply({ code: 'NOT_FOUND' }, 404);
     const order =
@@ -444,76 +489,136 @@ export default {
     if (request.method === 'POST') {
       if (
         request.headers.get('origin') !== origin ||
-        (!guestPost && !signin && !order && !writes.has(pathname))
+        (!guestPost && !signin && !order && !operating && !writes.has(pathname))
       )
         return reply({ code: 'FORBIDDEN' }, 403);
       if (
         pathname !== '/api/auth/logout' &&
         (request.headers.get('content-type') !== 'application/json' ||
           Number(request.headers.get('content-length') ?? Infinity) >
-            (pathname.startsWith('/api/support/tickets') ? 12288 : 2048))
+            (pathname.startsWith('/api/support/tickets') || operating ? 12288 : 2048))
       )
         return reply({ code: 'INVALID' }, 400);
     } else if (request.method !== 'GET' || /^\/api\/(webhooks|oidc|open|reseller\/v1)(\/|$)/.test(pathname))
       return reply({ code: 'FORBIDDEN' }, 403);
     const token = request.headers.get('authorization')?.slice(7) ?? '';
-    const publicRead =
-      request.method === 'GET' &&
-      (pathname === '/api/fx' || /^\/api\/shops\/demo-[0-9a-f-]{36}(?:\/articles)?$/.test(pathname));
-    if (!guestPost && !signin && !publicRead && !/^[a-f0-9]{64}$/.test(token))
+    const publicRead = publicShop || (request.method === 'GET' && pathname === '/api/fx');
+    const receipt = z.uuidv4().safeParse(token).success;
+    if (!guestPost && !signin && !publicRead && !receipt && !/^[a-f0-9]{64}$/.test(token))
       return reply({ code: 'UNAUTHORIZED' }, 401);
     try {
       const client = database(env.DEMO_DATABASE_URL);
       try {
         const root = drizzle(client);
+        // 只读浏览不消耗每日建店名额。首次登录或试购才建立场景，之后所有目录与策略都来自这家店。
+        if (publicShop) {
+          const response = await createApp(root).fetch(request);
+          if (response.status !== 404 || branch) return response;
+          if (pathname === '/api/shops/' + slug)
+            return reply({
+              offers: products,
+              brand: 'AcctHub',
+              announcement: '演示商城 · 仅供体验，请勿提交真实资料或资金。每日 UTC 00:00 重置。',
+              paused: false,
+            });
+          if (pathname === '/api/guest/policy' && new URL(request.url).searchParams.get('slug') === slug)
+            return reply({ enabled: true, overrides: {}, methods: [] });
+          return response;
+        }
         if (guestPost) {
-          const body = await request.json().catch(() => null);
-          if (pathname === '/api/guest/quote') {
-            const value = guestQuote(body);
-            return value ? reply(value) : reply({ code: 'UNAVAILABLE' }, 409);
-          }
+          const body: unknown = await request.json().catch(() => null);
+          const target = z.object({ slug: z.string() }).safeParse(body);
+          if (!tenant || !target.success || target.data.slug !== slug)
+            return reply({ code: 'FORBIDDEN' }, 403);
           if (pathname === '/api/guest/recover') {
-            const recovered = await recoverGuest(root, body);
+            const recovered = await recoverGuest(platformDatabase(root), tenant, body);
             return recovered ? reply(recovered) : reply({ code: 'UNAUTHORIZED' }, 401);
           }
-          const input = start.safeParse(body);
-          if (!input.success || !guestQuote({ slug: input.data.slug, sku: input.data.sku }))
-            return reply({ code: 'INVALID' }, 400);
-          return await openShop(root, { seed: 'guest:' + input.data.secret, role: 'member' }, input.data);
+          if (!branch) {
+            const shop = await openShop(root, { tenant, day });
+            if (!shop.ok) return shop;
+          }
+          if (pathname === '/api/guest/start') {
+            const result = await startGuest(platformDatabase(root), tenant, body);
+            return result ? reply(result) : reply({ code: 'INVALID' }, 400);
+          }
+          return await createApp(root).fetch(
+            new Request(request.url, {
+              method: 'POST',
+              headers: { origin, 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+            })
+          );
         }
         if (signin) {
           const input = login.safeParse(await request.json().catch(() => null));
           if (!input.success) return reply({ code: 'INVALID' }, 400);
-          return await openShop(root, input.data);
+          const result = await openShop(
+            root,
+            { tenant: actorFor(input.data.seed, day), day },
+            input.data.role
+          );
+          if (!result.ok || !['agent', 'agentB'].includes(input.data.role)) return result;
+          const { token } = z.object({ token: z.string() }).parse(await result.json());
+          const agent = await session(platformDatabase(root), token);
+          if (!agent) return reply({ code: 'UNAUTHORIZED' }, 401);
+          const prepared = await demoBranch(root, agent, true);
+          return prepared.ok ? reply({ token }) : prepared;
         }
         const payment = pathname === '/api/demo/cashier';
-        const actor = !publicRead ? await session(platformDatabase(root), token) : undefined;
+        const member = !publicRead && !receipt ? await session(platformDatabase(root), token) : undefined;
+        const guest = receipt ? await receiptActor(platformDatabase(root), token) : undefined;
+        if (receipt && (!guest || guest.tenant !== tenant)) return reply({ code: 'UNAUTHORIZED' }, 401);
+        if (receipt && (payment || pathname === '/api/orders')) return reply({ code: 'FORBIDDEN' }, 403);
         if (pathname === '/api/demo/branch')
-          return actor && request.method === 'POST'
-            ? await demoBranch(root, actor)
+          return member && request.method === 'POST'
+            ? await demoBranch(root, member)
             : reply({ code: 'FORBIDDEN' }, 403);
+        const actor = member ?? guest;
+        if (operating || pathname === '/api/branches/funds') {
+          // 同一体验场景的主店和分店各有独立会话。供货邀请不能通过已知店铺短名跨场景建联。
+          if (
+            !parent ||
+            !actor ||
+            ![parent, branchId(parent, 'a'), branchId(parent, 'b')].includes(actor.tenant)
+          )
+            return reply({ code: 'FORBIDDEN' }, 403);
+          if (request.method === 'POST') {
+            if (actor.role !== 'admin') return reply({ code: 'FORBIDDEN' }, 403);
+            if (pathname === '/api/partnerships') {
+              const target = invitation.safeParse(
+                await request
+                  .clone()
+                  .json()
+                  .catch(() => null)
+              );
+              if (!target.success) return reply({ code: 'INVALID' }, 400);
+              if (!['demo-', 'sub-a-', 'sub-b-'].some((prefix) => target.data.retailer === prefix + parent))
+                return reply({ code: 'FORBIDDEN' }, 403);
+            }
+            const [allowed] = await reserveDemoAttempt(root, actor.tenant, 'shop');
+            if (!allowed) return reply({ code: 'RATE_LIMITED' }, 429);
+          }
+        }
         if (actor?.role === 'admin' && pathname === '/api/manage/usdt/rate' && request.method === 'GET')
           return reply({ value: '67200', source: 'Sandbox' });
-        const guest = actor?.slug.startsWith('g-');
-        if (guest && !guestRoute(request.method, pathname)) return reply({ code: 'FORBIDDEN' }, 403);
-        if (pathname === '/api/guest/receipt')
-          return guest && actor
-            ? reply(await guestReceipt(root, actor))
-            : reply({ code: 'UNAUTHORIZED' }, 401);
-        if (pathname === '/api/guest/history')
-          return actor ? reply({ enabled: false, items: [] }) : reply({ code: 'UNAUTHORIZED' }, 401);
-        if (payment && actor) return await cashier(root, actor, request);
+        if (payment && member) return await cashier(root, member, request);
         if ((payment || order) && !actor) return reply({ code: 'UNAUTHORIZED' }, 401);
         if (actor && order && !pathname.endsWith('/claim') && !pathname.endsWith('/refund')) {
           const [allowed] = await reserveDemoAttempt(root, actor.tenant);
           if (!allowed) return reply({ code: 'RATE_LIMITED' }, 429);
         }
+        const registered = collection && parent ? branchId(parent, 'b') : undefined;
         const response =
-          guest && actor && pathname === '/api/checkout' && request.method === 'POST'
-            ? reply(await guestCheckout(root, actor, await request.json().catch(() => null)))
-            : actor && pathname.startsWith('/api/demo/pay/')
-              ? await settle(root, actor, pathname.slice('/api/demo/pay/'.length))
-              : await createApp(root).fetch(request);
+          actor && request.method === 'POST' && pathname.startsWith('/api/demo/pay/')
+            ? await settle(root, actor, pathname.slice('/api/demo/pay/'.length))
+            : await createApp(
+                root,
+                partial && actor ? [sandboxChannel(actor.tenant)] : undefined,
+                registered && parent
+                  ? [{ tenant: registered, merchant: registered, platform: parent, active: true }]
+                  : undefined
+              ).fetch(request);
         if (actor && order && response.ok) {
           if (pathname.endsWith('/refund') || pathname.startsWith('/api/demo/pay/'))
             await processRefund(root, actor);
@@ -530,7 +635,11 @@ export default {
         await client.end({ timeout: 1 });
       }
     } catch (error) {
-      if (error instanceof Conflict) return reply({ code: error.message }, 409);
+      if (error instanceof Conflict)
+        return reply(
+          { code: error.message },
+          error.message === 'FORBIDDEN' ? 403 : error.message === 'RATE_LIMITED' ? 429 : 409
+        );
       console.error('演示请求未完成', error instanceof Error ? error.name : 'unknown');
       return reply({ code: 'UNAVAILABLE' }, 503);
     }

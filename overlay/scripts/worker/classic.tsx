@@ -7,8 +7,9 @@ import { DemoCashierModal } from '../../apps/web/classic/src/components/DemoCash
 import { session } from '../../apps/web/classic/src/api/orders.api';
 import { toast } from '../../apps/web/classic/src/lib/toast';
 import { useCommonModalsI18n } from '../../apps/web/classic/src/i18n/namespaces/common-modals';
-import { api } from '../../apps/web/shop';
+import { api, installRequestHeaders } from '../../apps/web/shop';
 import { Banner } from './site/Banner';
+import { enter, scenarioContext } from './site/scenario';
 
 // 仅清理体验站前一天的临时查单凭据。
 try {
@@ -21,17 +22,7 @@ try {
   /* 禁用存储时仍可访问公开目录。 */
 }
 
-async function enter(role: 'admin' | 'agent' | 'member') {
-  const key = 'accthub.demo.seed';
-  const seed = sessionStorage.getItem(key) ?? (crypto.randomUUID() + crypto.randomUUID()).replaceAll('-', '');
-  sessionStorage.setItem(key, seed);
-  return (
-    await api(z.object({ token: z.string().length(64) }), '', '/demo/login', {
-      method: 'POST',
-      body: JSON.stringify({ seed, role }),
-    })
-  ).token;
-}
+installRequestHeaders(() => ({ 'X-Store-Context': scenarioContext() }));
 const post = (data: object) => ({ method: 'POST', body: JSON.stringify(data) });
 const methods = [
   { id: 'demo_instant', name: '模拟支付', description: '', enabled: 1 },
@@ -82,13 +73,12 @@ const history = z.object({ paid: z.array(z.string()) });
 const providers = ['Stripe', 'Alipay', 'Epay', 'USDT'] as const;
 installHost({
   Banner,
-  Login: ({ signIn }) => (
-    <AuthDemoShortcuts isSubAgentSite={false} onQuickFill={(role) => signIn(() => enter(role))} />
-  ),
+  Login: ({ signIn }) => <AuthDemoShortcuts onQuickFill={(role) => signIn(() => enter(role))} />,
   branchSession: (token) =>
     api(z.object({ token: z.string().length(64), slug: z.string() }), token, '/demo/branch', post({})),
   checkout: {
     methods: [...methods],
+    collectorMethods: ['alipay_demo'],
     Cashier,
     channel(name) {
       if (!methods.some((x) => x.id === name)) throw new Error('INVALID');

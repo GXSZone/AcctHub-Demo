@@ -48,7 +48,7 @@ const rows: [string, string, string, number, string[]][] = [
   ['Spotify Premium · 个人订阅', '流媒体与数字工具/Netflix · Spotify', '1690', 8, ['音乐', '自动发货']],
   ['YouTube Premium · 月度会员', '流媒体与数字工具/YouTube', '1990', 8, ['视频', '自动发货']],
   ['Notion Plus · 协作空间', '流媒体与数字工具/Notion', '2590', 6, ['办公', '独立席位']],
-  ['Studio', '热门 AI 订阅/设计 & 视频 AI', '1290', 6, ['设计', '独立席位']],
+  ['Studio', '热门 AI 订阅/设计 & 视频 AI', '1290', 14, ['设计', '独立席位']],
   ['Notes', '流媒体与数字工具/Notion', '890', 6, ['办公', '独立席位']],
   [
     'Netflix 4K 家庭组 2 人拼团合租 · 满员自动发车',
@@ -117,6 +117,7 @@ export const products: Offer[] = rows.map(([title, category, price, available, t
     ])
   ),
   kind: 'license',
+  instant: title.startsWith('Notion Plus'),
   featured: priority < 10 || title === 'Studio',
   sku: `c252e15e-849f-4d95-9015-${String(priority + 1).padStart(12, '0')}`,
   description:

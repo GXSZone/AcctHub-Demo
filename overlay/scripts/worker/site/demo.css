@@ -55,3 +55,10 @@
   opacity: 0.65;
   cursor: default;
 }
+
+.demo-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 8px 12px;
+}

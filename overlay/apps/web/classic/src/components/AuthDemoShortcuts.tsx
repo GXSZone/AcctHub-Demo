@@ -2,13 +2,8 @@ import { Sparkles } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { labels } from './labels';
 
-interface AuthDemoShortcutsProps {
-  isSubAgentSite: boolean;
-  tenantSlug?: string | null;
-  onQuickFill: (type: 'member' | 'agent' | 'admin') => void;
-}
-
-export function AuthDemoShortcuts({ isSubAgentSite, tenantSlug, onQuickFill }: AuthDemoShortcutsProps) {
+const roles = ['member', 'agent', 'agentB', 'admin'] as const;
+export function AuthDemoShortcuts({ onQuickFill }: { onQuickFill: (role: (typeof roles)[number]) => void }) {
   const m = labels[useI18n().locale];
   return (
     <div
@@ -17,42 +12,21 @@ export function AuthDemoShortcuts({ isSubAgentSite, tenantSlug, onQuickFill }: A
     >
       <div className="flex items-center gap-1.5 font-medium mb-2" style={{ color: 'var(--ink-secondary)' }}>
         <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-        {isSubAgentSite ? m.authPreviewShortcuts : m.authDemoShortcuts}
+        {m.authDemoShortcuts}
       </div>
       <div className="flex flex-wrap gap-2">
-        {!isSubAgentSite && (
+        {roles.map((role, index) => (
           <button
+            key={role}
             type="button"
-            id="demo-member"
-            onClick={() => onQuickFill('member')}
+            id={`demo-${role}`}
+            onClick={() => onQuickFill(role)}
             className="px-2.5 py-1 rounded-lg border font-medium cursor-pointer"
             style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--bg-surface)' }}
           >
-            {m.authMemberBtn}
+            {[m.authMemberBtn, m.authAgentBtn + ' A', m.authAgentBtn + ' B', m.authAdminBtn][index]}
           </button>
-        )}
-        {(!isSubAgentSite || tenantSlug === 'studio') && (
-          <button
-            type="button"
-            id="demo-agent"
-            onClick={() => onQuickFill('agent')}
-            className="px-2.5 py-1 rounded-lg border font-medium cursor-pointer"
-            style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--bg-surface)' }}
-          >
-            {isSubAgentSite ? m.authOwnerBtn : m.authAgentBtn}
-          </button>
-        )}
-        {!isSubAgentSite && (
-          <button
-            type="button"
-            id="demo-admin"
-            onClick={() => onQuickFill('admin')}
-            className="px-2.5 py-1 rounded-lg border font-medium cursor-pointer"
-            style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--bg-surface)' }}
-          >
-            {m.authAdminBtn}
-          </button>
-        )}
+        ))}
       </div>
     </div>
   );

@@ -238,18 +238,75 @@ export async function classicBrowser(origin) {
     await page.setViewportSize({ width: 1440, height: 900 });
     console.log('游客模拟付款、刷新查单、退款与领取通过');
     await visit('/?tenant=studio', 'agent-store');
-    for (const role of ['admin', 'agent', 'member']) {
-      await page.evaluate(() => sessionStorage.clear());
+    const scene = await page.evaluate(() => sessionStorage.getItem('accthub.demo.seed'));
+    assert.ok(scene);
+    for (const role of ['admin', 'agent', 'agentB', 'member']) {
       await page.goto(origin);
-      await page
-        .getByRole('button', { name: /登录.*注册/ })
-        .first()
-        .click();
-      await page.waitForSelector('#demo-member');
-      await shot('demo-login');
-      await page.click(`#demo-${role}`);
-      await page.waitForFunction(() => !!sessionStorage.getItem('accthub.store.session'));
+      if (role === 'admin' || role === 'member') {
+        await page
+          .getByRole('button', { name: /登录.*注册/ })
+          .first()
+          .click();
+        await page.waitForSelector('#demo-member');
+        await expect(page.locator('#demo-agentB')).toBeVisible();
+        await shot('demo-login');
+        await page.click(`#demo-${role}`);
+      } else {
+        await page.click('.demo-banner summary');
+        const [navigation] = await Promise.all([
+          page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+          page.click(`#switch-${role}`),
+        ]);
+        assert.equal(navigation?.status(), 200);
+      }
+      await page.waitForSelector('.demo-banner summary');
       await page.waitForLoadState('networkidle');
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('accthub.demo.seed')), scene);
+      if (role === 'agentB') {
+        await expect(page.locator('main')).toContainText('提现记录');
+        await page.click('.demo-banner summary');
+        await expect(page.locator('#guest-store-b')).toBeVisible();
+        const network = page.locator('.demo-cashier details');
+        await network.locator('summary').click();
+        await expect(network.locator('code')).toHaveCount(3);
+        await expect(network).toContainText('sub-a-');
+        await expect(network).toContainText('sub-b-');
+        await shot('agent-b-switch');
+        const [branchSite] = await Promise.all([
+          page.waitForResponse((r) => r.url() === origin + '/api/site'),
+          page.click('#guest-store-b'),
+        ]);
+        assert.match((await branchSite.json()).slug, /^sub-b-/);
+        await expect(page.locator('.acct-catalog-row').first()).toContainText('Studio');
+        await expect(page.locator('.demo-banner')).toHaveCount(0);
+        await shot('guest-branch-b');
+        await page.locator('.acct-catalog-row').first().click();
+        await page.locator('[data-cart-add]').click();
+        await page.locator('[data-cart-entry] a').first().click();
+        await expect(page.locator('[data-cart-collector]')).toContainText('AcctHub');
+        await expect(page.locator('[data-cart-sku]')).toContainText('Studio');
+        await shot('guest-branch-cart');
+        await page.locator('[data-cart-checkout]').click();
+        await expect(page.locator('[data-collector]')).toContainText('AcctHub');
+        await expect(page.locator('[data-payment-method="balance"]')).toHaveCount(0);
+        await expect(page.locator('[data-payment-method]')).toHaveCount(1);
+        await page.locator('[data-guest-email]').fill('buyer@example.invalid');
+        await page.locator('[data-payment-method="alipay_demo"]').click();
+        await submitGuest();
+        const branchCashier = page.locator('dialog[open][data-demo-cashier="alipay_demo"]');
+        await expect(branchCashier).toBeVisible();
+        const [collection] = await Promise.all([
+          page.waitForResponse(
+            (r) => r.url().startsWith(origin + '/api/demo/pay/') && r.request().method() === 'POST'
+          ),
+          branchCashier.locator('[data-sim="pay"]').click(),
+        ]);
+        assert.equal(collection.status(), 200);
+        await expect(branchCashier).toHaveCount(0);
+        await expect(page.locator('[data-guest-orders]')).toContainText('Studio');
+        await shot('guest-branch-collection');
+        continue;
+      }
       if (role === 'admin') {
         await visit('/admin', 'admin-overview');
         await page.locator('[data-tool="desk"]').click();
@@ -472,7 +529,7 @@ export async function classicBrowser(origin) {
       if (path === 'account/security') await expect(page.locator('[data-current-session]')).toHaveCount(1);
     }
     assert.deepEqual(errors, []);
-    console.log('原版入口、三角色、余额下单、退款重购领取及路由加载检查通过');
+    console.log('原版入口、五种身份、余额下单、退款重购领取及路由加载检查通过');
   } finally {
     await browser.close();
   }
