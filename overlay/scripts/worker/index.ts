@@ -469,7 +469,7 @@ export default {
       if (!slug || (requested !== slug && requested !== 'sub-a-' + parent && requested !== 'sub-b-' + parent))
         return reply({ code: 'NOT_FOUND' }, 404);
     }
-    const guestPost = request.method === 'POST' && /^\/api\/guest\/(?:start|recover|quote)$/.test(pathname);
+    const guestPost = request.method === 'POST' && /^\/api\/guest\/(?:start|recover|quote|view)$/.test(pathname);
     const signin = pathname === '/api/demo/login' && request.method === 'POST';
     const partial = partialRefund.test(pathname);
     const collection = pathname === '/api/branches/collection';
@@ -554,7 +554,7 @@ export default {
             const recovered = await recoverGuest(platformDatabase(root), tenant, body);
             return recovered ? reply(recovered) : reply({ code: 'UNAUTHORIZED' }, 401);
           }
-          if (!branch) {
+          if (!branch && pathname !== '/api/guest/view') {
             const shop = await openShop(root, { tenant, day });
             if (!shop.ok) return shop;
           }

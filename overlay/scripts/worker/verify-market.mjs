@@ -16,6 +16,12 @@ export async function verifyMarket(call, { admin, agent, agentB, childB, member,
   {
     const site = '/api/manage/site';
     const before = await call(site, null, admin);
+    const viewed = { slug: before.slug, sku: platform.products[0].sku };
+    const analysis = () => call('/api/manage/desk/analysis?sku=' + viewed.sku, null, admin);
+    const count = (await analysis()).total.views;
+    await call('/api/guest/view', viewed);
+    assert.equal((await analysis()).total.views, count + 1);
+    await call('/api/guest/view', { ...viewed, slug: b.slug }, null, 403);
     const change = {
       type: 'brand',
       version: before.version,
