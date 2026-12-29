@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { unstable_dev } from 'wrangler';
 import { temporaryDatabase, waitForMemory } from './database.ts';
 import { classicBrowser } from './classic-browser.mjs';
-import { actorFor, database, servePage } from './index.ts';
+import { actorFor, database } from './index.ts';
 import { verify } from './verify.mjs';
 
 if (
@@ -23,23 +23,6 @@ if (existsSync(release))
       /admin@accthub\.dev|member@accthub\.dev|demo@accthub\.dev|mock_sandbox|demo_instant|alipay_demo|wechat_demo|模拟支付|demo-member|demo-reset|demo-cashier|demo-voucher|demo\/cashier|demo\/login|accthub\.demo\.seed|模拟账号登录/
     );
   }
-for (const [method, path, first, next, expected] of [
-  ['GET', '/api/guest/policy?slug=shop', 503, 200, 2],
-  ['GET', '/api/shops/shop/articles', 503, 503, 2],
-  ['GET', '/api/auth/me', 401, 200, 1],
-  ['GET', '/api/pricing', 429, 200, 1],
-  ['GET', '/api/orders', 503, 200, 1],
-  ['POST', '/api/pricing', 503, 200, 1],
-  ['POST', '/api/demo/pay/1', 503, 200, 1],
-  ['POST', '/api/orders/1/refund', 503, 200, 1],
-]) {
-  let calls = 0;
-  const response = await servePage(new Request('https://shop.test' + path, { method }), async () =>
-    Response.json({}, { status: ++calls === 1 ? first : next })
-  );
-  assert.equal(calls, expected);
-  assert.equal(response.status, expected === 1 ? first : next);
-}
 const seed = randomBytes(32).toString('hex');
 assert.equal(actorFor(seed, '2026-12-27'), actorFor(seed, '2026-12-27'));
 assert.notEqual(actorFor(seed, '2026-12-27'), actorFor(seed, '2026-12-28'));

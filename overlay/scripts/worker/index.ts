@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { channelReturn, checkChannel } from '../../packages/returns/channels.ts';
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
@@ -435,22 +436,21 @@ const shopOperation =
   /^\/api\/(?:partnerships(?:\/settle|\/[a-f0-9-]{36}\/(?:accept|end|return|sync))?|manage\/(?:listings(?:\/copy)?|products(?:\/[a-f0-9-]{36}\/archive)?))$/;
 const partialRefund =
   /^\/api\/(?:orders\/[a-f0-9-]{36}\/partial-refunds|partial-refunds\/[a-f0-9-]{36}\/check)$/;
-// 仅重连无副作用的页面读取。前一次数据库连接由 finally 释放后才进入下一次。
-const pageRead = /^\/api\/(?:auth\/me|guest\/(?:policy|form)|pricing|shops\/[^/]+\/articles)$/;
-export async function servePage(request: Request, read: () => Promise<Response>) {
-  const result = await read();
-  if (result.status !== 503 || request.method !== 'GET' || !pageRead.test(new URL(request.url).pathname) || request.signal.aborted) return result;
-  await new Promise(resolve => setTimeout(resolve, 250));
-  if (request.signal.aborted) return result;
-  await result.body?.cancel();
-  return read();
+// 每个隔离实例只注册一次公共路由。连接仅在本次 fetch 内可用，绝不跨请求共享客户端。
+const connections = new AsyncLocalStorage<PostgresJsDatabase>();
+const router = createApp(
+  new Proxy({} as PostgresJsDatabase, {
+    get(_target, key) {
+      const db = connections.getStore();
+      if (!db || (key !== 'execute' && key !== 'transaction')) throw new Error('缺少请求数据库上下文');
+      return db[key].bind(db);
+    },
+  })
+);
+function dispatch(root: PostgresJsDatabase, request: Request) {
+  return connections.run(root, () => router.fetch(request));
 }
 export default {
-  fetch(request: Request, env: Env) {
-    return servePage(request, () => worker.fetch(request, env));
-  },
-};
-const worker = {
   async fetch(request: Request, env: Env) {
     const { pathname, origin } = new URL(request.url);
     if (request.method === 'GET' && pathname === '/readyz')
@@ -484,7 +484,8 @@ const worker = {
       if (!slug || (requested !== slug && requested !== 'sub-a-' + parent && requested !== 'sub-b-' + parent))
         return reply({ code: 'NOT_FOUND' }, 404);
     }
-    const guestPost = request.method === 'POST' && /^\/api\/guest\/(?:start|recover|quote|view)$/.test(pathname);
+    const guestPost =
+      request.method === 'POST' && /^\/api\/guest\/(?:start|recover|quote|view)$/.test(pathname);
     const signin = pathname === '/api/demo/login' && request.method === 'POST';
     const partial = partialRefund.test(pathname);
     const collection = pathname === '/api/branches/collection';
@@ -547,7 +548,7 @@ const worker = {
           await withTenant(store, () => runListings(tenantDatabase(root), store));
         }
         if (publicShop) {
-          const response = await createApp(root).fetch(request);
+          const response = await dispatch(root, request);
           if (response.status !== 404 || branch) return response;
           if (pathname === '/api/shops/' + slug)
             return reply({
@@ -577,7 +578,8 @@ const worker = {
             const result = await startGuest(platformDatabase(root), tenant, body);
             return result ? reply(result) : reply({ code: 'INVALID' }, 400);
           }
-          return await createApp(root).fetch(
+          return await dispatch(
+            root,
             new Request(request.url, {
               method: 'POST',
               headers: { origin, 'Content-Type': 'application/json' },
@@ -601,6 +603,13 @@ const worker = {
           return prepared.ok ? reply({ token }) : prepared;
         }
         const payment = pathname === '/api/demo/cashier';
+        // 普通读请求由公开内核的身份中间件核验，避免演示外层重复读取同一会话。
+        if (
+          request.method === 'GET' &&
+          !receipt &&
+          ['/api/auth/me', '/api/pricing', '/api/store'].includes(pathname)
+        )
+          return await dispatch(root, request);
         const member = !publicRead && !receipt ? await session(platformDatabase(root), token) : undefined;
         const guest = receipt ? await receiptActor(platformDatabase(root), token) : undefined;
         if (receipt && (!guest || guest.tenant !== tenant)) return reply({ code: 'UNAUTHORIZED' }, 401);
@@ -649,13 +658,15 @@ const worker = {
         const response =
           actor && request.method === 'POST' && pathname.startsWith('/api/demo/pay/')
             ? await settle(root, actor, pathname.slice('/api/demo/pay/'.length))
-            : await createApp(
-                root,
-                partial && actor ? [sandboxChannel(actor.tenant)] : undefined,
-                registered && parent
-                  ? [{ tenant: registered, merchant: registered, platform: parent, active: true }]
-                  : undefined
-              ).fetch(request);
+            : !partial && !registered
+              ? await dispatch(root, request)
+              : await createApp(
+                  root,
+                  partial && actor ? [sandboxChannel(actor.tenant)] : undefined,
+                  registered && parent
+                    ? [{ tenant: registered, merchant: registered, platform: parent, active: true }]
+                    : undefined
+                ).fetch(request);
         if (actor && order && response.ok) {
           if (pathname.endsWith('/refund') || pathname.startsWith('/api/demo/pay/'))
             await processRefund(root, actor);
