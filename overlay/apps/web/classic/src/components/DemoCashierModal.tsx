@@ -103,7 +103,11 @@ export function DemoCashierModal({
   const t = messages[locale];
   const channel = method === 'demo_instant' ? 'Alipay' : method.split('_')[0];
   const stripe = channel === 'stripe';
+  const retryRef = useRef<HTMLButtonElement>(null);
   const [state, setState] = useState<'ready' | 'failed' | 'expired' | 'network'>('ready');
+  useEffect(() => {
+    if (open && (state === 'failed' || state === 'expired')) retryRef.current?.focus({ preventScroll: true });
+  }, [open, state]);
   const [attempt, retry] = useState(0);
   const deadline = useRef(Date.parse(expiresAt));
   const quantity = 1;
@@ -281,6 +285,7 @@ export function DemoCashierModal({
           <button
             type="button"
             disabled={busy}
+            ref={retryRef}
             data-sim={state === 'ready' ? 'pay' : 'retry'}
             onClick={() => {
               if (state !== 'ready') {

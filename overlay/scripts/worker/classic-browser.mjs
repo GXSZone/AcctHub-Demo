@@ -46,13 +46,15 @@ export async function classicBrowser(origin) {
         errors.push([r.status(), new URL(r.url()).pathname]);
       }
     });
+    const local = new URL(origin).hostname === '127.0.0.1';
+    const captures = local && process.env.CLASSIC_VISUAL_DIR;
     const checked = new Set();
-    const checkLayout = async (label) => {
+    const checkLayout = async (label, widths=[1440, 1280, 1024, 768, 640, 390, 320]) => {
       if (new URL(origin).hostname !== '127.0.0.1' || checked.has(label)) return;
       checked.add(label);
       const initial = page.viewportSize();
       try {
-        for (const width of [1440, 1280, 1024, 768, 640, 390, 320]) {
+        for (const width of widths) {
           await page.setViewportSize({ width, height: 900 });
           const failures = await page.evaluate(async () => {
             await new Promise((resolve) =>
@@ -67,6 +69,13 @@ export async function classicBrowser(origin) {
                 (el.matches('a,button,[role=button]')&&(el.textContent.trim()||el.querySelector('img[alt]')?.alt));
               if(!named)problems.push(el.tagName+' 缺少可访问名称 '+el.className.slice(0,32));
             }
+            const dialogs = [...document.querySelectorAll('dialog:modal')];
+            if(dialogs.length && !dialogs.some(el=>el.contains(document.activeElement)))problems.push('焦点离开模态窗口');
+            for (const el of dialogs) {
+              const box=el.getBoundingClientRect();
+              if(box.x < -1 || box.y < -1 || box.right > innerWidth+1 || box.bottom > innerHeight+1)problems.push('弹窗超出视口');
+              if(el.scrollWidth>el.clientWidth+1)problems.push('弹窗横向溢出');
+            }
             const root = document.documentElement;
             if (root.scrollWidth > root.clientWidth + 1) problems.push('页面横向溢出');
             const nav = document.querySelector('.classic-mast > nav');
@@ -79,8 +88,43 @@ export async function classicBrowser(origin) {
             }
             return problems;
           });
+          if (captures && [320, 1440].includes(width)) {
+            await page.evaluate(() => document.fonts.ready);
+            await page.mouse.move(0, 0);
+            await page.screenshot({
+              path: resolve(captures, `${label}-${width}.png`),
+              fullPage: true, animations: 'disabled', caret: 'hide',
+              style: '*,*::before,*::after {transition:none!important;animation:none!important}'
+            });
+          }
           assert.deepEqual(failures, [], `${label} ${width}px ${failures.join('、')}`);
         }
+      } finally {
+        await page.setViewportSize(initial);
+      }
+    };
+    const checkDrawer = async (label, trigger) => {
+      if (new URL(origin).hostname !== '127.0.0.1') return;
+      const initial = page.viewportSize();
+      await page.setViewportSize({width:390,height:844});
+      try {
+        await trigger.focus();
+        await trigger.press('Enter');
+        const drawer = page.locator('dialog.acct-mobile-drawer:modal');
+        await expect(drawer).toBeVisible();
+        await expect(drawer.locator('button:focus')).toHaveCount(1);
+        await page.keyboard.press('Control+k');
+        await expect(page.locator('dialog:modal')).toHaveCount(1);
+        await checkLayout(label,[768,640,390,320]);
+        await page.keyboard.press('Escape');
+        await expect(drawer).toHaveCount(0);
+        await expect(trigger).toBeFocused();
+        await trigger.click();
+        await expect(drawer).toBeVisible();
+        await page.setViewportSize({width:1024,height:900});
+        await expect(drawer).toHaveCount(0);
+        await page.setViewportSize({width:390,height:844});
+        await expect(trigger).toBeVisible();
       } finally {
         await page.setViewportSize(initial);
       }
@@ -120,6 +164,23 @@ export async function classicBrowser(origin) {
         return !!focus?.closest('#acct-main-content') && getComputedStyle(focus).outlineStyle !== 'none';
       }), true, '跳转后首个控件应有可见焦点');
       await page.emulateMedia({ reducedMotion: 'no-preference' });
+    }
+    if (local) {
+      const notice = page.locator('header button:has(.lucide-bell):visible').first();
+      if (await notice.count()) {
+        await notice.click();
+        await expect(page.locator('dialog[open]')).toBeVisible();
+        await shot('notice-drawer');
+        await page.keyboard.press('Escape');
+        await expect(page.locator('dialog[open]')).toHaveCount(0);
+      }
+      const support = page.locator('[aria-controls="acct-floating-support-panel"]:visible');
+      if (await support.count()) {
+        await support.click();
+        await expect(page.locator('#acct-floating-support-panel')).toBeVisible();
+        await shot('support-panel');
+        await support.click();
+      }
     }
     const currency = page.getByTestId('header-currency-select').first();
     const initialCurrency = await currency.inputValue();
@@ -169,6 +230,7 @@ export async function classicBrowser(origin) {
     });
     assert.ok(gap >= 16, `支付方式与优惠券间距过小，实际为 ${gap}px`);
     await visit(link, 'product-gemini');
+    await checkDrawer('product-drawer',page.getByText('选择方案与规格',{exact:true}).first());
     for (const action of ['refund', 'claim']) {
       if (action === 'claim') await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(origin + link);
@@ -184,6 +246,7 @@ export async function classicBrowser(origin) {
           await expect(modal).toHaveAttribute('data-demo-cashier', method);
           if (method === 'stripe_demo') await expect(modal.locator('input,img')).toHaveCount(0);
           else await expect(modal.locator('img')).toBeVisible();
+          await checkLayout('cashier-' + method);
           await modal.locator('[data-sim="cancel"]').click();
           await expect(modal).toHaveCount(0);
           await page.click('[data-guest-action="cancel"]');
@@ -206,6 +269,7 @@ export async function classicBrowser(origin) {
         for (const state of ['fail', 'timeout']) {
           await modal.locator('[data-sim="' + state + '"]').click();
           await expect(modal.locator('img')).toHaveCount(0);
+          await checkLayout('cashier-' + state);
           await modal.locator('[data-sim="retry"]').click();
           await expect(modal.locator('img')).toBeVisible();
         }
@@ -218,6 +282,7 @@ export async function classicBrowser(origin) {
         'data-demo-cashier',
         action === 'refund' ? 'alipay_demo' : 'usdt_demo'
       );
+      await checkLayout('cashier-' + action);
       assert.equal(guestOrders, before);
       const [paid] = await Promise.all([
         page.waitForResponse(
@@ -237,6 +302,7 @@ export async function classicBrowser(origin) {
       await shot('guest-orders');
       await button.click();
       await expect(confirmAction).toBeVisible();
+      await checkLayout('confirm-' + action);
       await page.keyboard.press('Escape');
       await expect(confirmAction).toHaveCount(0);
       await expect(button).toBeEnabled();
@@ -340,6 +406,7 @@ export async function classicBrowser(origin) {
         await expect(page.locator('main')).toContainText('提现记录');
       }
       if (role !== 'member') {
+        await checkDrawer(role+'-drawer',page.locator('main button[aria-haspopup=dialog]:has(.lucide-menu)').first());
         const tabs = await page
           .locator('aside [data-tab]:visible')
           .evaluateAll((nodes) => nodes.map((n) => n.dataset.tab));
@@ -352,6 +419,23 @@ export async function classicBrowser(origin) {
           await expect(nav).toHaveAttribute('aria-current', 'page');
           await page.waitForLoadState('networkidle');
           await shot(`${role}-${tab}`);
+          if(role==='admin' && new URL(origin).hostname==='127.0.0.1'){
+            const dialogs = {
+              categories: [['新增分组','group'],['新增分类','category']],
+              upstreams: [['新增上游货源','upstream']],
+              members: [['流水','transactions'],['余额调账','adjustment'],['改密','password']],
+            };
+            for(const [name,key] of dialogs[tab]??[]){
+              const trigger=page.locator('main').getByRole('button',{name,exact:true}).first();
+              await trigger.focus();
+              await trigger.press('Enter');
+              await expect(page.locator('dialog:modal')).toHaveCount(1);
+              await shot('admin-modal-'+key);
+              await page.keyboard.press('Escape');
+              await expect(page.locator('dialog:modal')).toHaveCount(0);
+              await expect(trigger).toBeFocused();
+            }
+          }
           if (role === 'admin') {
             const tools = page.locator('main [data-tool]');
             for (const button of await tools.all()) {
@@ -466,6 +550,7 @@ export async function classicBrowser(origin) {
     await page.locator('main button[type=submit]').last().click();
     const memberCashier = page.locator('dialog[open][data-demo-cashier="wechat_demo"]');
     await expect(memberCashier.locator('img')).toBeVisible();
+    await checkLayout('member-cashier');
     const [memberPayment] = await Promise.all([
       page.waitForResponse(
         (r) => r.url().startsWith(origin + '/api/demo/pay/') && r.request().method() === 'POST'
@@ -565,6 +650,7 @@ export async function classicBrowser(origin) {
       await visit(`/${path}`, path.replace('/', '-'));
       if (path === 'account/security') await expect(page.locator('[data-current-session]')).toHaveCount(1);
     }
+    if(local)console.log('页面及浮层巡检',checked.size);
     assert.deepEqual(errors, []);
     console.log('原版入口、五种身份、余额下单、退款重购领取及路由加载检查通过');
   } finally {
