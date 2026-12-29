@@ -16,16 +16,23 @@ async function weakNetwork(browser, origin) {
     const errors=[];
     page.on('pageerror',e=>errors.push(e.name));
     page.on('response',r=>{if(r.status()>=500) errors.push(r.status())});
+    let catalogs=0,policies=0;
+    page.on('request',req=>{
+      const path=new URL(req.url()).pathname;
+      if(/^\/api\/shops\/[^/]+$/.test(path))catalogs++;
+      if(path==='/api/guest/policy')policies++;
+    });
     const start=Date.now();
     await page.goto(origin,{waitUntil:'domcontentloaded',timeout:30000});
     const item=page.locator('a[href^="/item/"]:visible').first();
     await item.waitFor({timeout:30000});
     const ready=Date.now()-start;
+    assert.deepEqual({catalogs,policies},{catalogs:1,policies:1},'首屏重复读取商城或游客策略');
     await item.click();
     await page.getByText('选择方案与规格',{exact:true}).first().waitFor({timeout:15000});
     const detail=Date.now()-start-ready;
     console.log('弱网冷启动商品可见与详情可操作毫秒',ready,detail);
-    assert.ok(ready<30000 && detail<15000,'弱网商品加载超出预算');
+    assert.ok(ready<15000 && detail<8000,'弱网商品加载超出预算');
     assert.deepEqual(errors,[]);
   } finally {
     await page.close();
@@ -282,6 +289,7 @@ export async function classicBrowser(origin) {
     await page.locator('header button:has(.theme-icon-to-dark)').first().click();
     await page.locator('main button:has(.lucide-layout-list)').first().click();
     await page.keyboard.press('Control+k');
+    await expect(page.locator('dialog[open] input[type=search]')).toBeFocused();
     await page.locator('dialog[open] input').first().fill('Gemini');
     await page.locator('dialog[open] button[type=submit]').click();
     await expect(page.locator('dialog[open]')).toContainText('Gemini Advanced');
@@ -488,7 +496,30 @@ export async function classicBrowser(origin) {
           if (tab === 'overview') continue;
           console.log('tab', role, tab);
           const nav = page.locator(`aside [data-tab="${tab}"]:visible`).first();
-          await nav.click();
+          if(local && role==='admin' && tab==='tickets'){
+            // 挂起首个工单分块，验证导航选中、切走和再次进入均不依赖下载完成。
+            const pattern='**/AdminTicketsPanel-*.js';
+            const gate=Promise.withResolvers();
+            const hold=async route=>{
+              await gate.promise;
+              await route.continue();
+            };
+            await page.route(pattern,hold);
+            try {
+              const request=page.waitForRequest(pattern);
+              await nav.click();
+              await request;
+              await expect(nav).toHaveAttribute('aria-current','page',{timeout:3000});
+              const finance=page.locator('aside [data-tab="finance"]:visible');
+              await finance.click();
+              await expect(finance).toHaveAttribute('aria-current','page');
+              await nav.click();
+              await expect(nav).toHaveAttribute('aria-current','page',{timeout:3000});
+            } finally {
+              gate.resolve();
+              await page.unroute(pattern,hold);
+            }
+          } else await nav.click();
           try {
             await expect(nav).toHaveAttribute('aria-current', 'page');
           } catch (error) {
@@ -496,6 +527,9 @@ export async function classicBrowser(origin) {
             throw error;
           }
           await page.waitForLoadState('networkidle');
+          if(role==='admin' && tab==='tickets'){
+            await expect(page.getByRole('heading',{name:'全站售后工单总控中心',exact:true})).toBeVisible();
+          }
           await shot(`${role}-${tab}`);
           if(role==='admin' && new URL(origin).hostname==='127.0.0.1'){
             const dialogs = {
