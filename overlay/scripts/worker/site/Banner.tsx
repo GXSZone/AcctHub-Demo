@@ -1,5 +1,5 @@
 import { openConfirm } from '../../../apps/web/classic/src/components/ConfirmDialog';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsFetching, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { api } from '../../../apps/web/shop';
 import { setAuthToken } from '../../../apps/web/classic/src/api/http';
@@ -234,6 +234,10 @@ function Cashier({
 
 export function Banner({ lang, session, exit }: { lang: string; session: string; exit: () => void }) {
   const w = words[lang] ?? words.en;
+  // 旧身份的私有查询可能还在逐项加载。提前注销会让后续请求落到失效会话。
+  const reads = useIsFetching();
+  const writes = useIsMutating();
+  const switchingBlocked = reads > 0 || writes > 0;
   const change = useMutation({
     mutationFn: async (role: Role | 'guest' | Branch) => {
       const guest = role === 'a' || role === 'b' || role === 'guest';
@@ -255,7 +259,7 @@ export function Banner({ lang, session, exit }: { lang: string; session: string;
       );
   }
   return (
-    <details className="demo-banner">
+    <details className="demo-banner" aria-busy={switchingBlocked}>
       <summary>
         {w[0]} · {labels[lang]?.[0]} <span>⌄</span>
       </summary>
@@ -265,7 +269,7 @@ export function Banner({ lang, session, exit }: { lang: string; session: string;
             key={role}
             type="button"
             id={'switch-' + role}
-            disabled={change.isPending}
+            disabled={switchingBlocked}
             onClick={() => change.mutate(role)}
           >
             {[w[1], w[2], w[3] + ' A', w[3] + ' B', guestName[lang] ?? guestName.en][i]}
@@ -278,7 +282,7 @@ export function Banner({ lang, session, exit }: { lang: string; session: string;
         type="button"
         className="plain"
         id="demo-reset"
-        disabled={change.isPending}
+        disabled={switchingBlocked}
         onClick={() => void reset()}
       >
         {w[6]}
@@ -289,7 +293,7 @@ export function Banner({ lang, session, exit }: { lang: string; session: string;
           lang={lang}
           session={session}
           openShop={change.mutate}
-          pending={change.isPending}
+          pending={switchingBlocked}
         />
       )}
     </details>

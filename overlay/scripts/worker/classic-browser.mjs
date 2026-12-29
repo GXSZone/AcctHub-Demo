@@ -230,9 +230,9 @@ export async function classicBrowser(origin) {
       assert.equal((await paid.json()).ok, true);
       await page.waitForURL(/\/orders(?:\?|$)/);
       const button = page.locator(`[data-guest-orders] [data-guest-action="${action}"]`).first();
-      await expect(button).toBeVisible({ timeout: 18000 });
+      await expect(button).toBeVisible();
       await page.reload();
-      await expect(button).toBeVisible({ timeout: 18000 });
+      await expect(button).toBeVisible();
       assert.equal(await page.evaluate(() => sessionStorage.getItem('accthub.store.session')), null);
       await shot('guest-orders');
       await button.click();
@@ -274,6 +274,7 @@ export async function classicBrowser(origin) {
         await page.click(`#demo-${role}`);
       } else {
         await page.click('.demo-banner summary');
+        await expect(page.locator(`#switch-${role}`)).toBeEnabled();
         const [navigation] = await Promise.all([
           page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
           page.click(`#switch-${role}`),
