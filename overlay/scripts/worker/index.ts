@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { z } from 'zod';
+import { runListings } from '../../packages/sites/batch.ts';
 import { createApp } from '../../apps/api/app.ts';
 import { configure as configureAssets } from '../../packages/assets/index.ts';
 import { createBundle } from '../../packages/bundles/index.ts';
@@ -472,7 +473,15 @@ export default {
     const signin = pathname === '/api/demo/login' && request.method === 'POST';
     const partial = partialRefund.test(pathname);
     const collection = pathname === '/api/branches/collection';
-    const operating = partial || collection || shopOperation.test(pathname);
+    const siteWrite =
+      (request.method === 'PATCH' && pathname === '/api/manage/site') ||
+      (request.method === 'DELETE' && /^\/api\/manage\/site\/batch\/[a-f0-9-]{36}$/.test(pathname));
+    const operating =
+      siteWrite ||
+      pathname === '/api/manage/site/batch' ||
+      partial ||
+      collection ||
+      shopOperation.test(pathname);
     if (!pathname.startsWith('/api/') || !/^[/a-zA-Z0-9_-]+$/.test(pathname))
       return reply({ code: 'NOT_FOUND' }, 404);
     const order =
@@ -486,13 +495,14 @@ export default {
         /^\/api\/refunds\/[a-f0-9-]{36}\/wallet$/.test(pathname) ||
         /^\/api\/support\/tickets(?:\/[1-9]\d{0,9})?$/.test(pathname) ||
         pathname === '/api/restock-alerts');
-    if (request.method === 'POST') {
+    if (request.method === 'POST' || siteWrite) {
       if (
         request.headers.get('origin') !== origin ||
         (!guestPost && !signin && !order && !operating && !writes.has(pathname))
       )
         return reply({ code: 'FORBIDDEN' }, 403);
       if (
+        request.method !== 'DELETE' &&
         pathname !== '/api/auth/logout' &&
         (request.headers.get('content-type') !== 'application/json' ||
           Number(request.headers.get('content-length') ?? Infinity) >
@@ -511,6 +521,16 @@ export default {
       try {
         const root = drizzle(client);
         // 只读浏览不消耗每日建店名额。首次登录或试购才建立场景，之后所有目录与策略都来自这家店。
+        if (publicShop && parent && pathname.startsWith('/api/shops/')) {
+          const target = pathname.split('/')[3];
+          const store =
+            target === 'sub-a-' + parent
+              ? branchId(parent, 'a')
+              : target === 'sub-b-' + parent
+                ? branchId(parent, 'b')
+                : parent;
+          await withTenant(store, () => runListings(tenantDatabase(root), store));
+        }
         if (publicShop) {
           const response = await createApp(root).fetch(request);
           if (response.status !== 404 || branch) return response;
@@ -575,6 +595,8 @@ export default {
             ? await demoBranch(root, member)
             : reply({ code: 'FORBIDDEN' }, 403);
         const actor = member ?? guest;
+        if (member && pathname === '/api/manage/site' && request.method === 'GET')
+          await withTenant(member.tenant, () => runListings(tenantDatabase(root), member.tenant));
         if (operating || pathname === '/api/branches/funds') {
           // 同一体验场景的主店和分店各有独立会话。供货邀请不能通过已知店铺短名跨场景建联。
           if (
@@ -583,7 +605,7 @@ export default {
             ![parent, branchId(parent, 'a'), branchId(parent, 'b')].includes(actor.tenant)
           )
             return reply({ code: 'FORBIDDEN' }, 403);
-          if (request.method === 'POST') {
+          if (request.method === 'POST' || siteWrite) {
             if (actor.role !== 'admin') return reply({ code: 'FORBIDDEN' }, 403);
             if (pathname === '/api/partnerships') {
               const target = invitation.safeParse(

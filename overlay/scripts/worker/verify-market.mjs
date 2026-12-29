@@ -13,6 +13,43 @@ export async function verifyMarket(call, { admin, agent, agentB, childB, member,
   assert.ok(platform.products.length > 0);
   await call(path, null, member, 403);
   await call('/api/branches/funds', null, member, 403);
+  {
+    const site = '/api/manage/site';
+    const before = await call(site, null, admin);
+    const change = {
+      type: 'brand',
+      version: before.version,
+      brand: '星尘体验店',
+      announcement: before.announcement,
+    };
+    await call(site, change, member, 403, 'PATCH');
+    await call(site, change, admin, 200, 'PATCH');
+    await call(site, change, admin, 409, 'PATCH');
+    const after = await call(site, null, admin);
+    assert.equal(after.brand, change.brand);
+    assert.equal(after.history[0].snapshot.brand, before.brand);
+    await call(
+      site,
+      { ...after.history[0].snapshot, type: 'brand', version: after.version },
+      admin,
+      200,
+      'PATCH'
+    );
+    assert.equal((await call(site, null, admin)).brand, before.brand);
+    const { sku, version } = before.offers.find((o) => o.published);
+    const schedule = { id: crypto.randomUUID(), at: new Date(Date.now() + 3600000).toISOString() };
+    const task = { items: [{ sku, version }], published: false, apply: true, schedule };
+    await call(site + '/batch', task, member, 403);
+    assert.equal((await call(site + '/batch', task, admin)).changed, 1);
+    const scheduled = await call(site, null, admin);
+    assert.equal(scheduled.schedules.find((s) => s.id === schedule.id).state, 'pending');
+    assert.equal(scheduled.offers.find((o) => o.sku === sku).published, true);
+    await call(site + '/batch/' + schedule.id, null, admin, 200, 'DELETE');
+    assert.equal(
+      (await call(site, null, admin)).schedules.find((s) => s.id === schedule.id).state,
+      'cancelled'
+    );
+  }
   const catalog = '/api/manage/products';
   const product = {
     title: '星尘协作授权',
@@ -93,11 +130,14 @@ export async function verifyMarket(call, { admin, agent, agentB, childB, member,
     source: retail.preview.source.revision,
     local: retail.preview.local.revision,
     field: 'title',
+    follow: true,
   };
   assert.notEqual(retail.preview.local.title, retail.preview.source.title);
   await call(sync, update, admin);
   await call(sync, update, admin, 409);
-  const updated = (await read(admin)).products.find((item) => item.sku === retail.sku);
+  const refreshed = await read(admin);
+  assert.deepEqual(refreshed.contracts.find((item) => item.id === retail.id).preview.follows, ['title']);
+  const updated = refreshed.products.find((item) => item.sku === retail.sku);
   assert.equal(updated.title, retail.preview.source.title);
   assert.equal(updated.price, '900');
   assert.equal(updated.available, 2);
@@ -130,7 +170,9 @@ export async function verifyMarket(call, { admin, agent, agentB, childB, member,
   assert.equal(await stock(), 1);
   assert.equal((await read(admin)).contracts.find((row) => row.id === retail.id).state, 'ended');
   await call('/api/checkout', { ...buy, requestId: randomUUID() }, member, 409);
-  const step = (await read(b.token)).orders.find((r) => r.incoming && r.partner === a.slug && r.title === product.title);
+  const step = (await read(b.token)).orders.find(
+    (r) => r.incoming && r.partner === a.slug && r.title === product.title
+  );
   assert.ok(step);
   const refund = `${path}/${step.id}/return`;
   await call(refund, { action: 'request' }, b.token);

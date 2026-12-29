@@ -4,9 +4,9 @@ import { verifyMarket } from './verify-market.mjs';
 export async function verify(origin, revision) {
   const seed = randomBytes(32).toString('hex');
   let context = seed;
-  const call = async (path, body, token, status = 200) => {
+  const call = async (path, body, token, status = 200, method = body ? 'POST' : 'GET') => {
     const response = await fetch(origin + path, {
-      method: body ? 'POST' : 'GET',
+      method,
       headers: {
         origin,
         'X-Store-Context': context,
