@@ -59,6 +59,14 @@ export async function classicBrowser(origin) {
               requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
             );
             const problems = [];
+            for(const el of document.querySelectorAll('button,a[href],input,select,textarea,[role="button"],dialog[open]')){
+              if (!el.getClientRects().length || el.closest('[inert],[aria-hidden=true]') || !el.checkVisibility({visibilityProperty:true})) continue;
+              const named=el.getAttribute('aria-label')?.trim() ||
+                el.getAttribute('aria-labelledby')?.split(/\s+/).some(id=>document.getElementById(id)?.textContent.trim()) ||
+                el.title?.trim() || [...(el.labels??[])].some(l=>l.textContent.trim()) ||
+                (el.matches('a,button,[role=button]')&&(el.textContent.trim()||el.querySelector('img[alt]')?.alt));
+              if(!named)problems.push(el.tagName+' 缺少可访问名称 '+el.className.slice(0,32));
+            }
             const root = document.documentElement;
             if (root.scrollWidth > root.clientWidth + 1) problems.push('页面横向溢出');
             const nav = document.querySelector('.classic-mast > nav');
@@ -100,6 +108,19 @@ export async function classicBrowser(origin) {
       console.log(label);
     };
     await visit('/', 'storefront');
+    if (new URL(origin).hostname === '127.0.0.1') {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const skip = page.locator('.acct-skip-link');
+      await skip.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#acct-main-content')).toBeFocused();
+      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(() => {
+        const focus = document.activeElement;
+        return !!focus?.closest('#acct-main-content') && getComputedStyle(focus).outlineStyle !== 'none';
+      }), true, '跳转后首个控件应有可见焦点');
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+    }
     const currency = page.getByTestId('header-currency-select').first();
     const initialCurrency = await currency.inputValue();
     await currency.selectOption('USD');
