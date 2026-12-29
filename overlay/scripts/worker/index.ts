@@ -435,7 +435,22 @@ const shopOperation =
   /^\/api\/(?:partnerships(?:\/settle|\/[a-f0-9-]{36}\/(?:accept|end|return|sync))?|manage\/(?:listings(?:\/copy)?|products(?:\/[a-f0-9-]{36}\/archive)?))$/;
 const partialRefund =
   /^\/api\/(?:orders\/[a-f0-9-]{36}\/partial-refunds|partial-refunds\/[a-f0-9-]{36}\/check)$/;
+// 仅重连无副作用的页面读取。前一次数据库连接由 finally 释放后才进入下一次。
+const pageRead = /^\/api\/(?:auth\/me|guest\/(?:policy|form)|pricing|shops\/[^/]+\/articles)$/;
+export async function servePage(request: Request, read: () => Promise<Response>) {
+  const result = await read();
+  if (result.status !== 503 || request.method !== 'GET' || !pageRead.test(new URL(request.url).pathname) || request.signal.aborted) return result;
+  await new Promise(resolve => setTimeout(resolve, 250));
+  if (request.signal.aborted) return result;
+  await result.body?.cancel();
+  return read();
+}
 export default {
+  fetch(request: Request, env: Env) {
+    return servePage(request, () => worker.fetch(request, env));
+  },
+};
+const worker = {
   async fetch(request: Request, env: Env) {
     const { pathname, origin } = new URL(request.url);
     if (request.method === 'GET' && pathname === '/readyz')
