@@ -342,6 +342,21 @@ export async function classicBrowser(origin) {
               await button.click();
             }
           }
+          if (tab === 'products') {
+            const market = page.locator('main [data-supply-market]');
+            const toggle = market.locator(':scope > summary');
+            await toggle.click();
+            await expect(market.locator('fieldset').first()).toBeVisible();
+            for (const view of ['incoming', 'outgoing', 'propose']) {
+              const button = market.locator('[data-market-view="' + view + '"]');
+              await button.click();
+              await expect(button).toHaveAttribute('aria-pressed', 'true');
+              await expect(market.locator('[role="alert"]')).toHaveCount(0);
+              await checkLayout(role + '-market-' + view);
+            }
+            await toggle.click();
+            console.log('供货市场视图切换通过', role);
+          }
           if (role === 'agent' && tab === 'store_orders') {
             const retry = page.getByRole('button', { name: '重试交付' });
             await expect(retry).toHaveCount(1);

@@ -87,6 +87,20 @@ export async function verifyMarket(call, { admin, agent, agentB, childB, member,
   await call(path, { ...onward, retailer: a.slug }, b.token, 409);
   const retail = await sign(b.token, admin, onward, '900');
   assert.equal(retail.listingState, 'published');
+  const sync = path + '/' + retail.id + '/sync';
+  const update = {
+    version: retail.version,
+    source: retail.preview.source.revision,
+    local: retail.preview.local.revision,
+    field: 'title',
+  };
+  assert.notEqual(retail.preview.local.title, retail.preview.source.title);
+  await call(sync, update, admin);
+  await call(sync, update, admin, 409);
+  const updated = (await read(admin)).products.find((item) => item.sku === retail.sku);
+  assert.equal(updated.title, retail.preview.source.title);
+  assert.equal(updated.price, '900');
+  assert.equal(updated.available, 2);
   const before = await funds(agentB);
   const upstream = await funds(agent);
   assert.equal(before.shops.length, 1);
