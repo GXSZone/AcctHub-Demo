@@ -418,6 +418,7 @@ const writes = new Set([
   '/api/branches/desk/customize',
   '/api/manage/coupons',
   '/api/manage/guest-policy',
+  '/api/branches/funds',
   '/api/auth/logout',
   '/api/redeem',
   '/api/demo/cashier',
@@ -503,6 +504,8 @@ export default {
     const order =
       request.method === 'POST' &&
       (trade.test(pathname) ||
+        pathname === '/api/orders/cart' ||
+        pathname === '/api/checkout/cart' ||
         /^\/api\/branches\/orders\/[a-f0-9-]{36}\/deliver$/.test(pathname) ||
         /^\/api\/(?:checkout(?:\/[a-f0-9-]{36}\/(?:payments|cancel))?|demo\/pay\/[a-f0-9-]{36})$/.test(
           pathname
@@ -618,7 +621,7 @@ export default {
         const member = !publicRead && !receipt ? await session(platformDatabase(root), token) : undefined;
         const guest = receipt ? await receiptActor(platformDatabase(root), token) : undefined;
         if (receipt && (!guest || guest.tenant !== tenant)) return reply({ code: 'UNAUTHORIZED' }, 401);
-        if (receipt && (payment || pathname === '/api/orders')) return reply({ code: 'FORBIDDEN' }, 403);
+        if (receipt && (payment || pathname === '/api/orders' || pathname === '/api/orders/cart' || pathname === '/api/checkout/cart')) return reply({ code: 'FORBIDDEN' }, 403);
         if (pathname === '/api/demo/branch')
           return member && request.method === 'POST'
             ? await demoBranch(root, member)
@@ -635,7 +638,7 @@ export default {
           )
             return reply({ code: 'FORBIDDEN' }, 403);
           if (request.method === 'POST' || siteWrite) {
-            if (actor.role !== 'admin') return reply({ code: 'FORBIDDEN' }, 403);
+            if (actor.role !== (pathname === '/api/branches/funds' ? 'agent' : 'admin')) return reply({ code: 'FORBIDDEN' }, 403);
             if (pathname === '/api/partnerships') {
               const target = invitation.safeParse(
                 await request

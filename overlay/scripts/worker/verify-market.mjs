@@ -190,10 +190,10 @@ export async function verifyMarket(call, { admin, agent, agentB, childB, member,
   );
   assert.ok(step);
   const refund = `${path}/${step.id}/return`;
-  await call(refund, { action: 'request' }, b.token);
-  await call(refund, { action: 'approve' }, b.token, 403);
-  await call(refund, { action: 'approve' }, a.token);
-  await call(refund, { action: 'approve' }, a.token);
+  await call(refund, { revision: 1, cents: step.cents, action: 'request' }, b.token);
+  await call(refund, { revision: 1, cents: step.cents, action: 'approve' }, b.token, 403);
+  await call(refund, { revision: 1, cents: step.cents, action: 'approve' }, a.token);
+  await call(refund, { revision: 1, cents: step.cents, action: 'approve' }, a.token);
   assert.equal((await funds(agentB)).available, before.available);
   assert.equal((await read(b.token)).orders.find((r) => r.id === step.id).returned, true);
   assert.equal(await stock(), 1);

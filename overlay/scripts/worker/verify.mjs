@@ -161,6 +161,21 @@ export async function verify(origin, revision) {
   assert.notEqual((await call('/api/auth/me', null, isolated)).slug, slug);
   await call(`/api/orders/${id}`, null, isolated, 404);
   assert.equal((await call(`/api/orders/request/${cmd.requestId}`, null, isolated)).order, null);
+  // 隔离会员整组收款，只模拟渠道回执，逐件检查真实订单状态。
+  const items = state.offers.filter((p) => /^(Notion Plus|YouTube Premium)/.test(p.title))
+    .map(({ sku, price }) => ({ sku, expectedCents: price, instant: true, requestId: randomUUID() }));
+  assert.equal(items.length, 2);
+  const cartGroup = await call('/api/checkout/cart', { items }, isolated);
+  assert.equal(cartGroup.expectedCents, '4580');
+  const attempt = await call(`/api/checkout/${cartGroup.requestId}/payments`, { provider: 'alipay', cents: '4580' }, isolated);
+  for (let n = 0; n < 2; n++) await call(`/api/demo/pay/${attempt.requestId}`, {}, isolated);
+  for (const item of items) {
+    const { order } = await call(`/api/orders/request/${item.requestId}`, null, isolated);
+    assert.equal(order.state, 'claimed');
+    assert.equal(order.external.cents, item.expectedCents);
+  }
+  assert.equal((await call('/api/store', null, isolated)).balance, '5000');
+  console.log('合并支付、重复回执、逐件交付和余额核对通过');
   const held = await call('/api/checkout', { ...cmd, requestId: randomUUID() }, member);
   const payment = await call(
     `/api/checkout/${held.requestId}/payments`,

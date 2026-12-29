@@ -117,7 +117,7 @@ export const products: Offer[] = rows.map(([title, category, price, available, t
     ])
   ),
   kind: 'license',
-  instant: title.startsWith('Notion Plus'),
+  instant: title.startsWith('Notion Plus') || title.startsWith('YouTube Premium'),
   featured: priority < 10 || title === 'Studio',
   sku: `c252e15e-849f-4d95-9015-${String(priority + 1).padStart(12, '0')}`,
   description:
