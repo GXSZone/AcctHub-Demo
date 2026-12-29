@@ -433,12 +433,26 @@ export async function verify(origin, revision) {
   const settled = await complete({ ...standbyPurchase, acceptStandby: true }, visitorB.token);
   assert.equal(settled.state, 'claimed');
   assert.equal(await available(), prior);
+  const books = '/api/partnerships';
+  const transfer = books + '/settle';
+  const due = (await call(books, null, admin)).dues.find(r => r.creditor === storeB.branch && r.outgoing);
+  assert.ok(due && !due.blocked);
+  const record = { action: 'record', debtor: due.debtor, creditor: due.creditor, cents: due.cents, reference: randomUUID() };
+  for (let i = 0; i < 2; i++) await call(transfer, record, admin);
+  const incoming = (await call(books, null, owner)).transfers.find(r => r.reference === record.reference);
+  const confirmRecord = { action: 'confirm', id: incoming.id };
+  await call(transfer, confirmRecord, admin, 403);
+  for (let i = 0; i < 2; i++) await call(transfer, confirmRecord, owner);
+  assert.equal((await call(books, null, admin)).dues.some(r => r.creditor === storeB.branch), false);
   const path = '/api/orders/' + settled.id + '/partial-refunds';
   for (const expectedRefunded of ['0', '1950']) {
     await call(path, { ...half, requestId: randomUUID(), expectedRefunded, cents: '1950' }, owner);
     assert.equal(await available(), prior);
   }
   assert.equal((await call(path, null, owner)).refunded, '3900');
+  const netReturn = (await call(books, null, owner)).dues.find(r => r.creditor === storeB.branch && r.outgoing);
+  assert.equal(netReturn.cents, '900');
+  console.log('结算双方确认、重复通知和结算后退款差额通过');
   context = seed;
   console.log('余额不足切换收款主体、买家确认、代收抵扣及分次退清通过');
   await call('/api/auth/logout', {}, member);
