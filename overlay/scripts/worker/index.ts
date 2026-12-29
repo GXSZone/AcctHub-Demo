@@ -582,7 +582,12 @@ export default {
             root,
             new Request(request.url, {
               method: 'POST',
-              headers: { origin, 'Content-Type': 'application/json' },
+              headers: {
+                origin,
+                'Content-Type': 'application/json',
+                'X-Visit': request.headers.get('X-Visit') ?? '',
+                'X-Visit-Source': request.headers.get('X-Visit-Source') ?? '',
+              },
               body: JSON.stringify(body),
             })
           );

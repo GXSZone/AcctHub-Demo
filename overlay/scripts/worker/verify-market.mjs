@@ -42,7 +42,16 @@ export async function verifyMarket(call, { admin, agent, agentB, childB, member,
       'PATCH'
     );
     assert.equal((await call(site, null, admin)).brand, before.brand);
-    const { sku, version } = before.offers.find((o) => o.published);
+    const { title, ...offer } = before.offers.find((o) => o.published);
+    assert.ok(title);
+    const cover = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA';
+    const patch = { ...offer, type: 'product', cover };
+    await call(site, { ...patch, cover: 'data:image/webp;base64,AAAA' }, admin, 400, 'PATCH');
+    await call(site, patch, admin, 200, 'PATCH');
+    for (const response of [await call('/api/shops/' + before.slug), await call('/api/store', null, member)]) {
+      assert.equal(response.offers.find((o) => o.sku === offer.sku)?.cover, cover);
+    }
+    const { sku, version } = (await call(site, null, admin)).offers.find((o) => o.sku === offer.sku);
     const schedule = { id: crypto.randomUUID(), at: new Date(Date.now() + 3600000).toISOString() };
     const task = { items: [{ sku, version }], published: false, apply: true, schedule };
     await call(site + '/batch', task, member, 403);

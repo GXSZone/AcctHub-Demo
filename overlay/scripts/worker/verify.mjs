@@ -4,12 +4,15 @@ import { verifyMarket } from './verify-market.mjs';
 export async function verify(origin, revision) {
   const seed = randomBytes(32).toString('hex');
   let context = seed;
+  const visit = randomUUID();
   const call = async (path, body, token, status = 200, method = body ? 'POST' : 'GET') => {
     const response = await fetch(origin + path, {
       method,
       headers: {
         origin,
         'X-Store-Context': context,
+        'X-Visit': visit,
+        'X-Visit-Source': 'campaign',
         'Content-Type': 'application/json',
         ...(token ? { authorization: `Bearer ${token}` } : {}),
       },
@@ -31,6 +34,8 @@ export async function verify(origin, revision) {
   assert.equal(state.balance, '5000');
   assert.equal(state.offers.length, 14);
   const { sku, price } = state.offers.find((item) => item.title === 'Studio');
+  await call('/api/guest/view', { slug, sku });
+  await call('/api/guest/view', { slug, sku });
   const cmd = { sku, expectedCents: price, requestId: randomUUID() };
   const { id } = await call('/api/orders', cmd, member);
   assert.equal((await call('/api/orders', cmd, member)).id, id);
@@ -61,6 +66,8 @@ export async function verify(origin, revision) {
   assert.equal((await call(cashier, null, member)).code, null);
   assert.equal((await call('/api/store', null, member)).balance, '12710');
   const admin = await login('admin');
+  const { journey } = await call('/api/manage/desk/analysis?sku=' + sku, null, admin);
+  assert.deepEqual(journey, [{ source: 'campaign', visitors: 1, started: 1, paid: 1, claimed: 1, refunded: 1 }]);
   await call('/api/manage/sales', null, member, 403);
   const filter = `/api/manage/sales?q=${next.id}&provider=balance&state=claimed`;
   const sales = await call(filter, null, admin);
