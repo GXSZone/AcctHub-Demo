@@ -3,11 +3,51 @@ import { resolve } from 'node:path';
 import { chromium, expect as baseExpect } from '@playwright/test';
 import { products } from './products.ts';
 
+async function weakNetwork(browser, origin) {
+  const page = await browser.newPage({viewport:{width:390,height:844}});
+  try {
+    await page.route('**/*', route=>new URL(route.request().url()).origin===origin ? route.continue():route.abort());
+    const session = await page.context().newCDPSession(page);
+    await session.send('Network.enable');
+    await session.send('Network.setCacheDisabled',{cacheDisabled:true});
+    await session.send('Network.emulateNetworkConditions',{
+      offline:false,latency:180,downloadThroughput:200000,uploadThroughput:80000
+    });
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.name));
+    page.on('response',r=>{if(r.status()>=500) errors.push(r.status())});
+    const start=Date.now();
+    await page.goto(origin,{waitUntil:'domcontentloaded',timeout:30000});
+    const item=page.locator('a[href^="/item/"]:visible').first();
+    await item.waitFor({timeout:30000});
+    const ready=Date.now()-start;
+    await item.click();
+    await page.getByText('选择方案与规格',{exact:true}).first().waitFor({timeout:15000});
+    const detail=Date.now()-start-ready;
+    console.log('弱网冷启动商品可见与详情可操作毫秒',ready,detail);
+    assert.ok(ready<30000 && detail<15000,'弱网商品加载超出预算');
+    assert.deepEqual(errors,[]);
+  } finally {
+    await page.close();
+  }
+}
+
 export async function classicBrowser(origin) {
   const browser = await chromium.launch();
   try {
+    if(new URL(origin).hostname==='127.0.0.1') await weakNetwork(browser,origin);
     const errors = [];
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const local = new URL(origin).hostname === '127.0.0.1';
+    if(local){
+      // 虚拟读屏只在本机测试上下文中注入，不写入商城资源或线上页面。
+      const {build}=await import('esbuild');
+      const {outputFiles}=await build({
+        stdin:{contents:"import {virtual} from '@guidepup/virtual-screen-reader'; window.acctReader=virtual;",resolveDir:process.cwd()},
+        bundle:true,write:false,platform:'browser',
+      });
+      await page.addInitScript({content:outputFiles[0].text});
+    }
     let guestOrders = 0;
     page.on('dialog', (dialog) => {
       errors.push(dialog.type());
@@ -46,7 +86,6 @@ export async function classicBrowser(origin) {
         errors.push([r.status(), new URL(r.url()).pathname]);
       }
     });
-    const local = new URL(origin).hostname === '127.0.0.1';
     const captures = local && process.env.CLASSIC_VISUAL_DIR;
     const checked = new Set();
     const checkLayout = async (label, widths=[1440, 1280, 1024, 768, 640, 390, 320]) => {
@@ -88,6 +127,38 @@ export async function classicBrowser(origin) {
             }
             return problems;
           });
+          if (width===320 || width===1440) {
+            const active = page.locator('dialog:modal:focus-within');
+            if (await active.count()) {
+              await expect(active).toHaveAccessibleName(/\S/);
+              const tree=await active.ariaSnapshot();
+              assert.match(tree,/dialog ".+"/,label+' 弹窗未向读屏暴露名称');
+              assert.match(tree,/button ".+"/,label+' 弹窗没有可读操作');
+            } else {
+              const tree=await page.locator('body').ariaSnapshot();
+              assert.match(tree,/main\b|heading\b|alert\b|status\b/,label+' 无正文或状态语义');
+            }
+          }
+          if (local && width===320) {
+            const result=await page.evaluate(async()=>{
+              const container=document.querySelector('dialog:modal:focus-within, #acct-floating-support-panel') ?? document.body;
+              const reader=window.acctReader;
+              await reader.start({container});
+              try {
+                const finished=async()=>container===document.body
+                  ? await reader.lastSpokenPhrase()==='end of document'
+                  : reader.activeNode===container || reader.activeNode===null;
+                await reader.next();
+                for(let i=1;i<1500 && !await finished();i++)await reader.next();
+                const phrases=await reader.spokenPhraseLog();
+                return {count:phrases.length,finished:await finished(),named:phrases.some(p=>/button, |heading, |link, |text box, |dialog, /.test(p))};
+              }finally{
+                await reader.stop();
+              }
+            });
+            console.log('虚拟读屏',label,result.count,result.finished,result.named);
+            assert.ok(result.count>2 && result.finished && result.named,label+' 读屏遍历失败');
+          }
           if (captures && [320, 1440].includes(width)) {
             await page.evaluate(() => document.fonts.ready);
             await page.mouse.move(0, 0);
@@ -101,6 +172,7 @@ export async function classicBrowser(origin) {
         }
       } finally {
         await page.setViewportSize(initial);
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
       }
     };
     const checkDrawer = async (label, trigger) => {
@@ -127,6 +199,7 @@ export async function classicBrowser(origin) {
         await expect(trigger).toBeVisible();
       } finally {
         await page.setViewportSize(initial);
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
       }
     };
     const shot = async (label) => {
@@ -416,11 +489,18 @@ export async function classicBrowser(origin) {
           console.log('tab', role, tab);
           const nav = page.locator(`aside [data-tab="${tab}"]:visible`).first();
           await nav.click();
-          await expect(nav).toHaveAttribute('aria-current', 'page');
+          try {
+            await expect(nav).toHaveAttribute('aria-current', 'page');
+          } catch (error) {
+            console.error('导航失败',role,tab,new URL(page.url()).pathname,page.viewportSize(),errors,await page.locator('aside').count());
+            throw error;
+          }
           await page.waitForLoadState('networkidle');
           await shot(`${role}-${tab}`);
           if(role==='admin' && new URL(origin).hostname==='127.0.0.1'){
             const dialogs = {
+              products: [['卡密库','vault']],
+              orders: [['详情 / 处理','order']],
               categories: [['新增分组','group'],['新增分类','category']],
               upstreams: [['新增上游货源','upstream']],
               members: [['流水','transactions'],['余额调账','adjustment'],['改密','password']],
@@ -648,6 +728,15 @@ export async function classicBrowser(origin) {
       'sso/callback',
     ]) {
       await visit(`/${path}`, path.replace('/', '-'));
+      if(local && path==='2fa'){
+        const trigger = page.getByRole('button',{name:'批量导入',exact:true}).first();
+        await trigger.click();
+        await expect(page.locator('dialog:modal')).toHaveCount(1);
+        await shot('totp-import');
+        await page.keyboard.press('Escape');
+        await expect(page.locator('dialog:modal')).toHaveCount(0);
+        await expect(trigger).toBeFocused();
+      }
       if (path === 'account/security') await expect(page.locator('[data-current-session]')).toHaveCount(1);
     }
     if(local)console.log('页面及浮层巡检',checked.size);

@@ -11,5 +11,9 @@
   },
   "dependencies": {
     "wrangler": "4.177.0"
+  },
+  "devDependencies": {
+    "@guidepup/virtual-screen-reader": "0.37.1",
+    "esbuild": "0.28.2"
   }
 }
