@@ -94,7 +94,7 @@ jobs:
             await verify(origin, process.env.SOURCE_SHA);
             await classicBrowser(origin);
             await ready();
-            JS
+          JS
           fi
       - name: 先验收预览站，再部署公开站
         if: github.event_name == 'workflow_dispatch' && inputs.publish && inputs.inspect == 'none' && steps.source.outputs.sha != ''
