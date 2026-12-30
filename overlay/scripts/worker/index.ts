@@ -418,6 +418,7 @@ const writes = new Set([
   '/api/branches/desk/prices',
   '/api/branches/desk/customize',
   '/api/manage/coupons',
+  '/api/manage/stock/confirm',
   '/api/manage/guest-policy',
   '/api/branches/funds',
   '/api/auth/logout',

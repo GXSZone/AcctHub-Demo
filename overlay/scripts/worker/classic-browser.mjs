@@ -122,6 +122,16 @@ export async function classicBrowser(origin) {
               if(box.x < -1 || box.y < -1 || box.right > innerWidth+1 || box.bottom > innerHeight+1)problems.push('弹窗超出视口');
               if(el.scrollWidth>el.clientWidth+1)problems.push('弹窗横向溢出');
             }
+            const support = document.querySelector('.acct-support > button')?.getBoundingClientRect();
+            const bar = document.querySelector('.acct-purchase-bar')?.getBoundingClientRect();
+            if (support?.height && bar?.height && support.bottom > bar.top) problems.push('客服与结算栏重叠');
+            for (const action of document.querySelectorAll('dialog:modal button,.acct-commerce button,[data-guest-orders] button,[data-cart] button')) {
+              if (!action.clientWidth || action.matches('.truncate') || !action.checkVisibility({ visibilityProperty: true })) continue;
+              if (action.scrollWidth > action.clientWidth + 2 && !action.querySelector('.truncate')) problems.push('按钮内容超宽 '+action.className.slice(0,36));
+            }
+            if (innerWidth < 768) for (const table of document.querySelectorAll('table[data-responsive-table]')) {
+              if (table.clientWidth && table.scrollWidth > table.clientWidth + 2) problems.push('小屏表格横向溢出');
+            }
             const root = document.documentElement;
             if (root.scrollWidth > root.clientWidth + 1) problems.push('页面横向溢出');
             const nav = document.querySelector('.classic-mast > nav');
@@ -235,6 +245,7 @@ export async function classicBrowser(origin) {
     if (new URL(origin).hostname === '127.0.0.1') {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       const skip = page.locator('.acct-skip-link');
+      await expect(page.locator('.acct-marquee-track [aria-hidden=true]:not([tabindex="-1"])')).toHaveCount(0);
       await skip.focus();
       await page.keyboard.press('Enter');
       await expect(page.locator('#acct-main-content')).toBeFocused();
@@ -259,7 +270,9 @@ export async function classicBrowser(origin) {
         await support.click();
         await expect(page.locator('#acct-floating-support-panel')).toBeVisible();
         await shot('support-panel');
-        await support.click();
+        await page.keyboard.press('Escape');
+        await expect(support).toHaveAttribute('aria-expanded','false');
+        await expect(support).toBeFocused();
       }
     }
     const currency = page.getByTestId('header-currency-select').first();
@@ -410,13 +423,25 @@ export async function classicBrowser(origin) {
     await mailbox.locator('input[type=email]').fill('buyer@example.invalid');
     await mailbox.getByRole('button', { name: '发送查单码' }).click();
     await expect(mailbox.locator('input[autocomplete=one-time-code]')).toHaveValue(/^[0-9a-f]{24}$/);
-    await mailbox.getByRole('button', { name: '找回订单' }).click();
+    await expect(mailbox.locator('input[autocomplete=one-time-code]')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(mailbox.locator('select').first()).toBeFocused();
     await expect(mailbox.locator('article').first()).toContainText('已交付');
     await checkLayout('guest-mailbox');
     await mailbox.getByRole('button', { name: '结束临时查单' }).click();
     await expect(mailbox.locator('article')).toHaveCount(0);
+    await expect(mailbox.locator('input[type=email]')).toBeFocused();
     assert.equal(await page.evaluate(() => sessionStorage.getItem('accthub.store.session')), null);
     console.log('游客邮箱免登录查单和退出通过');
+    if (local) {
+      await page.goto(origin+link);
+      await page.locator('[data-guest-email]').fill('delivery@example.invalid');
+      await page.locator('[data-payment-method="alipay_demo"]').click();
+      await submitGuest();
+      await page.locator('dialog[open] [data-sim="pay"]').click();
+      await page.waitForURL(/\/orders(?:\?|$)/);
+      await expect(page.locator('[data-guest-orders] [data-guest-action="claim"]').first()).toBeVisible();
+    }
     await visit('/?tenant=studio', 'agent-store');
     const scene = await page.evaluate(() => sessionStorage.getItem('accthub.demo.seed'));
     assert.ok(scene);
@@ -463,6 +488,7 @@ export async function classicBrowser(origin) {
         await shot('guest-branch-b');
         await page.locator('.acct-catalog-row').first().click();
         await page.locator('[data-cart-add]').click();
+        await expect(page.locator('[data-cart-entry] a').first()).toBeFocused();
         await page.locator('[data-cart-entry] a').first().click();
         await expect(page.locator('[data-cart-collector]')).toContainText('AcctHub');
         await expect(page.locator('[data-cart-sku]')).toContainText('Studio');
@@ -544,6 +570,33 @@ export async function classicBrowser(origin) {
           }
           await shot(`${role}-${tab}`);
           if(role==='admin' && new URL(origin).hostname==='127.0.0.1'){
+            if(tab==='orders'){
+              const trigger=page.locator('main [data-manual-delivery]').first();
+              const saleResponse=page.waitForResponse(r=>r.url().includes('/manage/sales?q='));
+              await trigger.click();
+              const saleResult=await saleResponse;
+              assert.equal(saleResult.status(),200);
+              assert.equal((await saleResult.json()).items[0].manualDelivery,'original');
+              await shot('admin-manual-open');
+              const panel=page.locator('dialog:modal [data-delivery-panel]');
+              await expect(panel.locator('textarea')).toHaveCount(0);
+              await expect(panel.locator('input')).toBeFocused();
+              const submit=panel.locator('[data-confirm-delivery]');
+              await expect(submit).toBeEnabled();
+              await submit.click();
+              await expect(confirmAction).toBeVisible();
+              await page.keyboard.press('Escape');
+              await expect(confirmAction).toHaveCount(0);
+              await expect(panel).toBeVisible();
+              await submit.click();
+              const response=page.waitForResponse(r=>r.url().endsWith('/api/manage/stock/confirm'));
+              await confirmAction.click();
+              assert.equal((await response).status(),200);
+              await expect(panel).toHaveCount(0);
+              await page.keyboard.press('Escape');
+              await expect(page.locator('dialog:modal')).toHaveCount(0);
+              console.log('普通待领取授权订单人工交付、取消与原权益确认通过');
+            }
             const dialogs = {
               products: [['卡密库','vault']],
               orders: [['详情 / 处理','order']],
@@ -569,9 +622,20 @@ export async function classicBrowser(origin) {
               await button.click();
               const panel = page.locator(`[data-panel="${name}"]`);
               await expect(panel).toBeVisible();
+              const primary=page.locator('main [data-primary-panel]');
+              await expect(primary).toBeHidden();
+              await expect(panel.getByText(/^处理中[.…。]*$/)).toHaveCount(0);
+              if(name==='reports') await expect(panel.locator('.report-period button')).toBeEnabled();
               await page.waitForLoadState('networkidle');
-              await expect(panel.locator('[role="alert"]')).toHaveCount(0);
+              const alerts=panel.getByRole('alert');
+              if(name==='reports'){
+                // 隔离的新租户尚未执行定时巡检。仍须成功读取报表，不能放过请求错误或账务异常。
+                await expect(panel.locator('table tbody tr').first()).toBeVisible();
+                if(await alerts.count()) await expect(alerts).toHaveText(['巡检结果过期或尚未生成']);
+              }else await expect(alerts).toHaveCount(0);
+              await checkLayout('admin-tool-'+name);
               await button.click();
+              await expect(primary).toBeVisible();
             }
           }
           if (tab === 'products') {
@@ -657,6 +721,7 @@ export async function classicBrowser(origin) {
       for (const item of [...immediate,plus]) {
         await page.goto(origin + '/item/' + item.sku);
         await page.locator('[data-cart-add]').click();
+        await expect(page.locator('[data-cart-entry] a').first()).toBeFocused();
       }
       await page.locator('[data-cart-entry] a').first().click();
       const group = page.locator('[data-cart-payment]');
@@ -665,9 +730,13 @@ export async function classicBrowser(origin) {
       await expect(group).toContainText('YouTube Premium');
       await expect(group).not.toContainText('ChatGPT Plus');
       const selected=page.locator('[data-cart-sku="' + immediate[0].sku + '"] input[type=checkbox]');
+      const selectAll=page.locator('[data-cart-plan] input[type=checkbox]');
       await selected.uncheck();
+      await expect(selectAll).toHaveJSProperty('indeterminate',true);
       await expect(group).toHaveCount(0);
       await selected.check();
+      await expect(selectAll).toHaveJSProperty('indeterminate',false);
+      await expect(selectAll).toBeChecked();
       await expect(group).toHaveCount(1);
       await expect(group.locator('button').filter({hasText:'USDT'})).toHaveCount(0);
       await expect(group.locator('button').filter({hasText:'Stripe'})).toHaveCount(1);
