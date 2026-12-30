@@ -55,6 +55,8 @@ try {
   });
   const revision = randomUUID();
   await waitForMemory('本地 Worker');
+  process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_DEMO_DB =
+    `postgres://accthub_runtime:${runtime}@127.0.0.1:${port}/accthub_demo`;
   worker = await unstable_dev('scripts/worker/index.ts', {
     config: 'wrangler.jsonc',
     ip: '127.0.0.1',
@@ -64,16 +66,18 @@ try {
     logLevel: 'error',
     vars: {
       DEMO_REVISION: revision,
-      DEMO_DATABASE_URL: `postgres://accthub_runtime:${runtime}@127.0.0.1:${port}/accthub_demo`,
     },
     experimental: { disableExperimentalWarning: true },
   });
   const origin = `http://127.0.0.1:${worker.port}`;
   assert.equal((await fetch(`${origin}/`)).status, 200);
+  const status = await (await fetch(origin + '/readyz')).json();
+  assert.equal(status.pooled, true);
   await verify(origin, revision);
   await waitForMemory('浏览器');
   await classicBrowser(origin);
 } finally {
+  delete process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_DEMO_DB;
   try {
     await worker?.stop();
   } finally {

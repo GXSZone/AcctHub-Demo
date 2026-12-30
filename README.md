@@ -41,9 +41,11 @@ pnpm test
 
 ## 发布
 
-确认两个 Worker 均已配置独立体验库绑定 DEMO_DATABASE_URL，且使用同一 Cloudflare 账户。部署沿用现有绑定，不取回或写入数据库凭据。在本机完成 Wrangler 与 GitHub CLI 登录，确认构建对应的公开主分支 CI 已通过后执行 `pnpm run publish`。先在预览站验证版本和交易流程，成功后更新公开站。单独修改私有扩展时也需要重新装配、构建并验证。
+为体验站建立同一 Cloudflare 账户下的 Hyperdrive 连接池。源站使用 Neon 直连端点、TLS、数据库 `accthub_demo` 与受限运行角色 `accthub_runtime`，必须关闭 SQL 缓存以确保会话撤销、库存和账本即时生效。运行时仅在请求内持有一个客户端。将连接池 ID 通过环境变量 `DEMO_HYPERDRIVE_ID` 传给发布脚本，不将源库密码写入配置。仓库中的全零 ID 仅供本地装配，测试使用临时 PostgreSQL，无法证明线上 CPU 达标。
 
-推送到私有主分支只执行验证，不发布，也不定时跟随公开仓库部署。开发期间在本地逐项验证、提交，全部通过后统一推送并核对 CI，最后用本机 Wrangler 发布一次。如使用 Actions 发布，需配置 CLOUDFLARE_ACCOUNT_ID 和 CLOUDFLARE_API_TOKEN，在主分支手动运行工作流并勾选发布，默认不勾选。运行前核对私有 Actions 免费额度。
+在本机完成 Wrangler 与 GitHub CLI 登录，确认构建对应的公开主分支 CI 已通过后执行 `pnpm run publish`。先在预览站验证版本和交易流程，成功后更新公开站。单独修改私有扩展时也需要重新装配、构建并验证。
+
+推送到演示仓主分支只执行验证，不发布，也不定时跟随公开仓库部署。开发期间在本地逐项验证、提交，全部通过后统一推送并核对 CI，最后用本机 Wrangler 发布一次。如使用 Actions 发布，需设置仓库变量 DEMO_HYPERDRIVE_ID，配置 CLOUDFLARE_ACCOUNT_ID 和 CLOUDFLARE_API_TOKEN，在主分支手动运行工作流并勾选发布，默认不勾选。手动运行时选择 inspect=preview 或 public 可单独核对两仓版本、交易与浏览器，不会部署。
 
 ## 游客体验
 

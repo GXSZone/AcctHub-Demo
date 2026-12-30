@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
 import { classicBrowser } from "./classic-browser.mjs";
 import { verify } from "./verify.mjs";
@@ -32,6 +32,14 @@ const passed = execFileSync(
 	{ encoding: "utf8" },
 ).trim();
 if (passed !== revision) throw new Error("自部署源码尚未通过 CI");
+const build = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+if (!/^[a-f0-9]{40}$/.test(build)) throw new Error("无效的体验站版本");
+const id = process.env.DEMO_HYPERDRIVE_ID;
+if (!id || !/^[a-f0-9]{32}$/.test(id) || /^0+$/.test(id))
+  throw new Error('缺少演示库 Hyperdrive ID');
+const config = JSON.parse(readFileSync('wrangler.jsonc','utf8'));
+config.hyperdrive = [{binding:'DEMO_DB', id}];
+writeFileSync('wrangler.live.json', JSON.stringify(config));
 const env = { ...process.env };
 delete env.GH_TOKEN;
 delete env.GITHUB_TOKEN;
@@ -58,11 +66,13 @@ for (const name of ["accthub-demo-rc", "accthub-demo"]) {
 			"../node_modules/wrangler/bin/wrangler.js",
 			"deploy",
 			"--config",
-			"wrangler.jsonc",
+			"wrangler.live.json",
 			"--name",
 			name,
 			"--var",
 			`DEMO_REVISION:${revision}`,
+			"--var",
+			`DEMO_BUILD:${build}`,
 			"--keep-vars",
 		],
 		{ stdio: "inherit", env },
@@ -76,7 +86,7 @@ for (const name of ["accthub-demo-rc", "accthub-demo"]) {
 			.then((r) => r.json())
 			.catch(() => null);
 		consecutive =
-			status?.revision === revision && status.configured ? consecutive + 1 : 0;
+			status?.revision === revision && status.build === build && status.configured && status.pooled ? consecutive + 1 : 0;
 		if (consecutive === 6) break;
 		if (n === 29) throw new Error("演示版本未就绪");
 		await wait(4000);

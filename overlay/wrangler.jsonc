@@ -4,6 +4,7 @@
   "compatibility_date": "2026-06-01",
   "compatibility_flags": ["nodejs_compat", "nodejs_compat_do_not_populate_process_env"],
   "workers_dev": true,
+  "hyperdrive": [{ "binding": "DEMO_DB", "id": "00000000000000000000000000000000" }],
   "triggers": { "crons": [] },
   "minify": true,
   "preview_urls": false,

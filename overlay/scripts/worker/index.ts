@@ -32,11 +32,18 @@ import { receiptActor } from '../../packages/identity/receipt.ts';
 import { startGuest, recoverGuest, mailboxGuest, trialCoupons } from './guest.ts';
 import { products } from './products.ts';
 
-type Env = { DEMO_DATABASE_URL: string; DEMO_REVISION?: string };
+type Env = {
+  DEMO_DATABASE_URL?: string;
+  DEMO_DB?: { connectionString: string };
+  DEMO_REVISION?: string;
+  DEMO_BUILD?: string;
+};
 const login = z.strictObject({
   seed: z.string().regex(/^[a-f0-9]{64}$/),
   role: z.enum(['member', 'admin', 'agent', 'agentB']),
 });
+// 初始化模板只含公开商品资料，租户、库存归属和资金在各场景事务中独立写入。
+const catalogSeed = JSON.stringify(products);
 const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
 const reply = (value: unknown, status = 200) => Response.json(value, { status, headers });
 const digest = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -44,6 +51,20 @@ export function actorFor(seed: string, day: string) {
   const hex = digest(`market7|${day}|${seed}`);
   return hex.slice(0, 32).replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12})$/, '$1-$2-4$3-8$4-$5');
 }
+// 连接仅在当前请求存活。远端由 Hyperdrive 复用到 Neon 的 TLS 连接，禁止缓存查询结果。
+const options = {
+  max: 1,
+  connect_timeout: 8,
+  // 项目只使用驱动内置类型，避免每次请求重新扫描 pg_type。
+  fetch_types: false,
+  onnotice: () => undefined,
+};
+function connectDatabase(env: Env) {
+  if (env.DEMO_DB) return postgres(env.DEMO_DB.connectionString, options);
+  if (!env.DEMO_DATABASE_URL) throw new Error('缺少演示库绑定');
+  return database(env.DEMO_DATABASE_URL);
+}
+
 export function database(raw: string) {
   const url = new URL(raw);
   const local = url.hostname === '127.0.0.1';
@@ -57,13 +78,7 @@ export function database(raw: string) {
     url.hash
   )
     throw new Error('需要独立的演示库运行账号');
-  return postgres(raw, {
-    ssl: !local,
-    max: 1,
-    connect_timeout: 8,
-    prepare: false,
-    onnotice: () => undefined,
-  });
+  return postgres(raw, { ...options, ssl: !local });
 }
 
 const branchId = (parent: string, store: 'a' | 'b') => actorFor('branch:' + store, parent);
@@ -154,13 +169,13 @@ async function openShop(
    sql`,`
  )}`);
         const flash = crypto.randomUUID();
-        const rows = products.map(
-          (p) =>
-            sql`(${tenant},${p.sku},${p.title},${p.price},200,${p.available},${p.category},${p.description},${p.featured},${p.priority},${JSON.stringify(p.tags)}::jsonb,${JSON.stringify(p.translations)}::jsonb,${p.instant ?? false})`
-        );
-        await tx.execute(
-          sql`insert into offers(tenant,sku,title,price,cost,available,category,description,featured,priority,tags,translations,instant) values ${sql.join(rows, sql`,`)}`
-        );
+        await tx.execute(sql`
+          insert into offers(tenant,sku,title,price,cost,available,category,description,featured,priority,tags,translations,instant)
+          select ${tenant}::uuid,sku,title,price,200,available,category,description,featured,priority,tags,translations,coalesce(instant,false)
+          from jsonb_to_recordset(${catalogSeed}::jsonb) as p(
+            sku uuid,title text,price bigint,available integer,category text,description text,
+            featured boolean,priority integer,tags jsonb,translations jsonb,instant boolean)
+        `);
         await tx.execute(
           sql`insert into offers(tenant,sku,title,price,cost,available) values (${tenant},${flash},'Canvas',990,200,3)`
         );
@@ -477,7 +492,7 @@ export default {
   async fetch(request: Request, env: Env) {
     const { pathname, origin } = new URL(request.url);
     if (request.method === 'GET' && pathname === '/readyz')
-      return reply({ revision: env.DEMO_REVISION, mode: 'demo', configured: !!env.DEMO_DATABASE_URL });
+      return reply({ revision: env.DEMO_REVISION, build: env.DEMO_BUILD, mode: 'demo', configured: !!(env.DEMO_DB || env.DEMO_DATABASE_URL), pooled: !!env.DEMO_DB });
     if (request.method === 'GET' && pathname === '/api/setup/status')
       return reply({
         initialized: true,
@@ -562,7 +577,7 @@ export default {
     try {
       if (!receipt && request.method === 'GET' && catalogPaths.has(pathname)) {
         return await catalogRead(request, async () => {
-          const connection = database(env.DEMO_DATABASE_URL);
+          const connection = connectDatabase(env);
           try {
             return await dispatch(drizzle(connection), request);
           } finally {
@@ -570,11 +585,11 @@ export default {
           }
         });
       }
-      const client = database(env.DEMO_DATABASE_URL);
+      const client = connectDatabase(env);
       try {
         const root = drizzle(client);
         // 只读浏览不消耗每日建店名额。首次登录或试购才建立场景，之后所有目录与策略都来自这家店。
-        if (publicShop && parent && pathname.startsWith('/api/shops/')) {
+        if (publicShop && parent && /^\/api\/shops\/[^/]+$/.test(pathname)) {
           const target = pathname.split('/')[3];
           const store =
             target === 'sub-a-' + parent
@@ -647,7 +662,11 @@ export default {
           return prepared.ok ? reply({ token }) : prepared;
         }
         const payment = pathname === '/api/demo/cashier';
-        const member = !publicRead && !receipt ? await session(platformDatabase(root), token) : undefined;
+        // 普通请求交由内核中间件鉴权。仅在演示层需要使用身份时额外读取，不跨请求缓存会话。
+        const needsActor = payment || order || operating || pathname === '/api/demo/branch' ||
+          pathname === '/api/branches/funds' || pathname === '/api/manage/usdt/rate' ||
+          pathname === '/api/partnerships' || pathname === '/api/manage/site';
+        const member = needsActor && !receipt ? await session(platformDatabase(root), token) : undefined;
         const guest = receipt ? await receiptActor(platformDatabase(root), token) : undefined;
         if (receipt && (!guest || guest.tenant !== tenant)) return reply({ code: 'UNAUTHORIZED' }, 401);
         if (receipt && (payment || pathname === '/api/orders' || pathname === '/api/orders/cart' || pathname === '/api/checkout/cart')) return reply({ code: 'FORBIDDEN' }, 403);
