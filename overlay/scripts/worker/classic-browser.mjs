@@ -600,6 +600,25 @@ export async function classicBrowser(origin) {
         }
       }
     }
+    // 会员目录不能依赖全量定价接口。只在隔离测试中注入故障。
+    if (local) {
+      let pricing = 0;
+      const endpoint = '**/api/pricing';
+      const unavailable = route => {
+        pricing++;
+        return route.fulfill({ status: 503, json: { code: 'UNAVAILABLE' } });
+      };
+      await page.route(endpoint, unavailable);
+      try {
+        await page.goto(origin);
+        await expect(page.locator('.acct-catalog-row').first()).toBeVisible();
+        await page.waitForLoadState('networkidle');
+        assert.equal(pricing, 0, '会员目录仍请求全量定价');
+        console.log('定价接口不可用时会员目录独立加载通过');
+      } finally {
+        await page.unroute(endpoint, unavailable);
+      }
+    }
     const notes = products.find((x) => x.title.startsWith('Netflix 4K 家庭组'));
     assert.ok(notes);
     await visit(`/item/${notes.sku}`, 'product-groupbuy');

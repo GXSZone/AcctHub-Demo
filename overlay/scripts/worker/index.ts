@@ -451,6 +451,23 @@ const router = createApp(
 function dispatch(root: PostgresJsDatabase, request: Request) {
   return connections.run(root, () => router.fetch(request));
 }
+const catalogPaths = new Set(['/api/auth/me', '/api/pricing', '/api/store']);
+// 只处理内核明确标注的临时数据库故障。每次尝试单独建连并重新校验身份。
+export async function catalogRead(request: Request, read: () => Promise<Response>) {
+  const path = new URL(request.url).pathname;
+  if (request.method !== 'GET' || !catalogPaths.has(path))
+    throw new Error('非目录读取');
+  const response = await read();
+  if (response.status !== 503 || response.headers.get('retry-after') !== '2' || request.signal.aborted)
+    return response;
+  console.warn('目录读取暂时不可用', path);
+  await new Promise<void>((resolve) => setTimeout(resolve, 2000));
+  if (request.signal.aborted) return response;
+  const result = await read();
+  console.info('目录重新读取结果', path, result.status);
+  return result;
+}
+
 export default {
   async fetch(request: Request, env: Env) {
     const { pathname, origin } = new URL(request.url);
@@ -536,6 +553,16 @@ export default {
     if (!guestPost && !signin && !publicRead && !receipt && !/^[a-f0-9]{64}$/.test(token))
       return reply({ code: 'UNAUTHORIZED' }, 401);
     try {
+      if (!receipt && request.method === 'GET' && catalogPaths.has(pathname)) {
+        return await catalogRead(request, async () => {
+          const connection = database(env.DEMO_DATABASE_URL);
+          try {
+            return await dispatch(drizzle(connection), request);
+          } finally {
+            await connection.end({ timeout: 1 }).catch(() => console.warn('目录连接清理失败', pathname));
+          }
+        });
+      }
       const client = database(env.DEMO_DATABASE_URL);
       try {
         const root = drizzle(client);
@@ -611,13 +638,6 @@ export default {
           return prepared.ok ? reply({ token }) : prepared;
         }
         const payment = pathname === '/api/demo/cashier';
-        // 普通读请求由公开内核的身份中间件核验，避免演示外层重复读取同一会话。
-        if (
-          request.method === 'GET' &&
-          !receipt &&
-          ['/api/auth/me', '/api/pricing', '/api/store'].includes(pathname)
-        )
-          return await dispatch(root, request);
         const member = !publicRead && !receipt ? await session(platformDatabase(root), token) : undefined;
         const guest = receipt ? await receiptActor(platformDatabase(root), token) : undefined;
         if (receipt && (!guest || guest.tenant !== tenant)) return reply({ code: 'UNAUTHORIZED' }, 401);
@@ -696,7 +716,10 @@ export default {
           { code: error.message },
           error.message === 'FORBIDDEN' ? 403 : error.message === 'RATE_LIMITED' ? 429 : 409
         );
-      console.error('演示请求未完成', error instanceof Error ? error.name : 'unknown');
+      const route = catalogPaths.has(pathname) ? pathname : 'other';
+      const code = error instanceof Error && 'code' in error ? error.code : null;
+      const reason = typeof code === 'string' && /^(?:08[A-Z0-9]{3}|57P0[123]|ECONNRESET|ETIMEDOUT|CONNECT_TIMEOUT|CONNECTION_CLOSED|EAI_AGAIN|ENOTFOUND)$/.test(code) ? code : 'unknown';
+      console.error('演示请求未完成', route, reason);
       return reply({ code: 'UNAVAILABLE' }, 503);
     }
   },

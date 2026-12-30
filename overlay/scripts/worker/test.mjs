@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { unstable_dev } from 'wrangler';
 import { temporaryDatabase, waitForMemory } from './database.ts';
 import { classicBrowser } from './classic-browser.mjs';
-import { actorFor, database } from './index.ts';
+import { actorFor, catalogRead, database } from './index.ts';
 import { verify } from './verify.mjs';
 
 if (
@@ -15,6 +15,19 @@ if (
   existsSync(`${process.env.LOCALAPPDATA}/ms-playwright`)
 )
   process.env.PLAYWRIGHT_BROWSERS_PATH = `${process.env.LOCALAPPDATA}/ms-playwright`;
+const pricing = new Request('https://example.invalid/api/pricing');
+const temporary = () => new Response(null, { status: 503, headers: { 'retry-after': '2' } });
+for (const final of [200, 503]) {
+  let reads = 0;
+  const response = await catalogRead(pricing, async () =>
+    ++reads === 1 || final === 503 ? temporary() : new Response(null));
+  assert.equal(response.status, final);
+  assert.equal(reads, 2);
+}
+const unavailable = new Response(null, { status: 503 });
+assert.equal(await catalogRead(pricing, async () => unavailable), unavailable);
+await assert.rejects(catalogRead(new Request(pricing, { method: 'POST' }), async () => temporary()), /非目录读取/);
+console.log('临时断连恢复、持续故障上限及禁止交易重放通过');
 const release = 'apps/web/dist/assets';
 if (existsSync(release))
   for (const file of readdirSync(release).filter((f) => f.endsWith('.js'))) {
