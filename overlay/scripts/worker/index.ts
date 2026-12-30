@@ -23,12 +23,13 @@ import { configure } from '../../packages/pricing/index.ts';
 import { Conflict } from '../../packages/store/index.ts';
 import { decideListing } from '../../packages/store/listings.ts';
 import { invitation } from '../../packages/store/partnerships.ts';
+import { applyDuePrices } from '../../packages/store/supply-price.ts';
 import { openCheckout } from '../../packages/store/checkout.ts';
 import { authorizeSupply } from '../../packages/store/consignment.ts';
 import { approve, configureLimit } from '../../packages/store/fulfillment.ts';
 import { preparePayment, receive } from '../../packages/store/tenders.ts';
 import { receiptActor } from '../../packages/identity/receipt.ts';
-import { startGuest, recoverGuest, trialCoupons } from './guest.ts';
+import { startGuest, recoverGuest, mailboxGuest, trialCoupons } from './guest.ts';
 import { products } from './products.ts';
 
 type Env = { DEMO_DATABASE_URL: string; DEMO_REVISION?: string };
@@ -434,7 +435,7 @@ const writes = new Set([
 const trade =
   /^\/api\/(?:orders(?:\/[a-f0-9-]{36}\/(?:claim|refund))?|groups\/[a-f0-9-]{36}\/join|bundles\/[a-f0-9-]{36}\/buy|pricing\/checkout)$/;
 const shopOperation =
-  /^\/api\/(?:partnerships(?:\/settle|\/[a-f0-9-]{36}\/(?:accept|end|return|sync))?|manage\/(?:listings(?:\/copy)?|products(?:\/[a-f0-9-]{36}\/archive)?))$/;
+  /^\/api\/(?:partnerships(?:\/settle|\/[a-f0-9-]{36}\/(?:accept|end|return|sync|price))?|manage\/(?:listings(?:\/copy)?|products(?:\/[a-f0-9-]{36}\/archive)?))$/;
 const partialRefund =
   /^\/api\/(?:orders\/[a-f0-9-]{36}\/partial-refunds|partial-refunds\/[a-f0-9-]{36}\/check)$/;
 // 每个隔离实例只注册一次公共路由。连接仅在本次 fetch 内可用，绝不跨请求共享客户端。
@@ -446,7 +447,10 @@ const router = createApp(
       if (!db || (key !== 'execute' && key !== 'transaction')) throw new Error('缺少请求数据库上下文');
       return db[key].bind(db);
     },
-  })
+  }),
+  undefined,
+  undefined,
+  () => ['alipay']
 );
 function dispatch(root: PostgresJsDatabase, request: Request) {
   return connections.run(root, () => router.fetch(request));
@@ -503,7 +507,7 @@ export default {
         return reply({ code: 'NOT_FOUND' }, 404);
     }
     const guestPost =
-      request.method === 'POST' && /^\/api\/guest\/(?:start|recover|quote|view)$/.test(pathname);
+      request.method === 'POST' && /^\/api\/guest\/(?:start|recover|quote|view|mailbox)$/.test(pathname);
     const signin = pathname === '/api/demo/login' && request.method === 'POST';
     const partial = partialRefund.test(pathname);
     const collection = pathname === '/api/branches/collection';
@@ -549,7 +553,8 @@ export default {
       return reply({ code: 'FORBIDDEN' }, 403);
     const token = request.headers.get('authorization')?.slice(7) ?? '';
     const publicRead = publicShop || (request.method === 'GET' && pathname === '/api/fx');
-    const receipt = z.uuidv4().safeParse(token).success;
+    const receipt = z.uuidv4().safeParse(token).success ||
+      z.tuple([z.uuidv4(), z.uuid()]).safeParse(token.split('.')).success;
     if (!guestPost && !signin && !publicRead && !receipt && !/^[a-f0-9]{64}$/.test(token))
       return reply({ code: 'UNAUTHORIZED' }, 401);
     try {
@@ -576,6 +581,7 @@ export default {
                 ? branchId(parent, 'b')
                 : parent;
           await withTenant(store, () => runListings(tenantDatabase(root), store));
+          await applyDuePrices(platformDatabase(root), store);
         }
         if (publicShop) {
           const response = await dispatch(root, request);
@@ -604,6 +610,7 @@ export default {
             const shop = await openShop(root, { tenant, day });
             if (!shop.ok) return shop;
           }
+          if (pathname === '/api/guest/mailbox') return reply(await mailboxGuest(platformDatabase(root), tenant, body));
           if (pathname === '/api/guest/start') {
             const result = await startGuest(platformDatabase(root), tenant, body);
             return result ? reply(result) : reply({ code: 'INVALID' }, 400);
@@ -647,6 +654,8 @@ export default {
             ? await demoBranch(root, member)
             : reply({ code: 'FORBIDDEN' }, 403);
         const actor = member ?? guest;
+        if (member?.role === 'admin' && pathname === '/api/partnerships' && request.method === 'GET')
+          await applyDuePrices(platformDatabase(root), member.tenant);
         if (member && pathname === '/api/manage/site' && request.method === 'GET')
           await withTenant(member.tenant, () => runListings(tenantDatabase(root), member.tenant));
         if (operating || pathname === '/api/branches/funds') {

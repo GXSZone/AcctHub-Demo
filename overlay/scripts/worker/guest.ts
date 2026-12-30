@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { PostgresJsDatabase as Db } from 'drizzle-orm/postgres-js';
 import { z } from 'zod';
+import { guestMailbox, mailboxInput } from '../../packages/identity/mailbox.ts';
 import { createReceipt, recoverReceipt } from '../../packages/identity/receipt.ts';
 import { guestAllowed } from '../../packages/store/guest-policy.ts';
 import { Conflict } from '../../packages/store/index.ts';
@@ -78,4 +79,18 @@ export async function recoverGuest(db: Db, tenant: string, body: unknown) {
   )
     throw new Conflict('RATE_LIMITED');
   return recoverReceipt(db, tenant, alias(tenant, email), id, password, check);
+}
+
+// 只把此场景内的别名交给查单内核，验证码返回本页，不发外部邮件。
+export async function mailboxGuest(db: Db, tenant: string, body: unknown) {
+  const parsed = mailboxInput.safeParse(body);
+  if (!parsed.success) throw new Conflict('INVALID');
+  const email = alias(tenant, parsed.data.email);
+  let inbox: string | undefined;
+  const value = await guestMailbox(db, tenant, { ...parsed.data, email }, tenant, async (_db, _tenant, _account, code) => {
+    inbox = code;
+  });
+  if (value === 'limited') throw new Conflict('RATE_LIMITED');
+  if (!value) throw new Conflict('FORBIDDEN');
+  return inbox ? { inbox } : value;
 }

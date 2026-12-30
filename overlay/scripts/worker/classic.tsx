@@ -73,6 +73,10 @@ const history = z.object({ paid: z.array(z.string()) });
 const providers = ['Stripe', 'Alipay', 'Epay', 'USDT'] as const;
 installHost({
   Banner,
+  orderCode: async (request) => {
+    const { inbox } = await api(z.object({ inbox: z.string().length(24) }), '', '/guest/mailbox', post(request));
+    return inbox;
+  },
   Login: ({ signIn }) => <AuthDemoShortcuts onQuickFill={(role) => signIn(() => enter(role))} />,
   branchSession: (token) =>
     api(z.object({ token: z.string().length(64), slug: z.string() }), token, '/demo/branch', post({})),
@@ -80,6 +84,13 @@ installHost({
     methods: [...methods],
     collectorMethods: ['alipay_demo'],
     Cashier,
+    // 资格按展示渠道判断，演示收款仅使用隔离环境的统一回执。
+    protocol(name) {
+      if (name === 'wechat_demo') return 'epay';
+      if (name === 'stripe_demo') return 'stripe';
+      if (name === 'usdt_demo') return 'usdt';
+      return 'alipay';
+    },
     channel(name) {
       if (!methods.some((x) => x.id === name)) throw new Error('INVALID');
       return 'alipay';

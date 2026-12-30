@@ -405,6 +405,18 @@ export async function classicBrowser(origin) {
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     console.log('游客模拟付款、刷新查单、退款与领取通过');
+    const mailbox = page.locator('[data-guest-mailbox]');
+    await mailbox.locator('summary').first().click();
+    await mailbox.locator('input[type=email]').fill('buyer@example.invalid');
+    await mailbox.getByRole('button', { name: '发送查单码' }).click();
+    await expect(mailbox.locator('input[autocomplete=one-time-code]')).toHaveValue(/^[0-9a-f]{24}$/);
+    await mailbox.getByRole('button', { name: '找回订单' }).click();
+    await expect(mailbox.locator('article').first()).toContainText('已交付');
+    await checkLayout('guest-mailbox');
+    await mailbox.getByRole('button', { name: '结束临时查单' }).click();
+    await expect(mailbox.locator('article')).toHaveCount(0);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('accthub.store.session')), null);
+    console.log('游客邮箱免登录查单和退出通过');
     await visit('/?tenant=studio', 'agent-store');
     const scene = await page.evaluate(() => sessionStorage.getItem('accthub.demo.seed'));
     assert.ok(scene);
@@ -567,6 +579,15 @@ export async function classicBrowser(origin) {
             const toggle = market.locator(':scope > summary');
             await toggle.click();
             await expect(market.locator('fieldset').first()).toBeVisible();
+            if (local) {
+              const report = market.locator('[data-store-economy]');
+              await report.locator('summary').click();
+              await expect(report.locator('dl')).toHaveCount(3);
+              await report.locator('select').selectOption('7');
+              await expect(report.locator('dl')).toHaveCount(3);
+              await checkLayout(role + '-store-economy');
+              await report.locator('summary').click();
+            }
             for (const view of ['incoming', 'outgoing', 'propose']) {
               const button = market.locator('[data-market-view="' + view + '"]');
               await button.click();
@@ -576,6 +597,17 @@ export async function classicBrowser(origin) {
             }
             await toggle.click();
             console.log('供货市场视图切换通过', role);
+            if (local && role === 'admin') {
+              const listings = page.locator('main [data-listing-desk]');
+              await listings.locator(':scope > summary').click();
+              const product = listings.locator('details').first();
+              await product.locator('summary').click();
+              await product.getByRole('button', { name: '检查可售性' }).click();
+              await expect(product.locator('[data-readiness] [role="status"]')).toContainText('预计可履约');
+              await checkLayout('admin-readiness');
+              await listings.locator(':scope > summary').click();
+              console.log('商品可售性与店铺经营报表通过');
+            }
           }
           if (role === 'agent' && tab === 'store_orders') {
             const retry = page.getByRole('button', { name: '重试交付' });
@@ -618,6 +650,34 @@ export async function classicBrowser(origin) {
       } finally {
         await page.unroute(endpoint, unavailable);
       }
+    }
+    if (local) {
+      const immediate = products.filter((p) => p.instant);
+      assert.equal(immediate.length, 2);
+      for (const item of [...immediate,plus]) {
+        await page.goto(origin + '/item/' + item.sku);
+        await page.locator('[data-cart-add]').click();
+      }
+      await page.locator('[data-cart-entry] a').first().click();
+      const group = page.locator('[data-cart-payment]');
+      await expect(group).toHaveCount(1);
+      await expect(group).toContainText('Notion Plus');
+      await expect(group).toContainText('YouTube Premium');
+      await expect(group).not.toContainText('ChatGPT Plus');
+      const selected=page.locator('[data-cart-sku="' + immediate[0].sku + '"] input[type=checkbox]');
+      await selected.uncheck();
+      await expect(group).toHaveCount(0);
+      await selected.check();
+      await expect(group).toHaveCount(1);
+      await expect(group.locator('button').filter({hasText:'USDT'})).toHaveCount(0);
+      await expect(group.locator('button').filter({hasText:'Stripe'})).toHaveCount(1);
+      await page.setViewportSize({width:320,height:800});
+      await checkLayout('cart-split');
+      await page.setViewportSize({width:1440,height:900});
+      await page.reload();
+      await expect(group).toHaveCount(1);
+      await expect(page.locator('[data-cart-sku]')).toHaveCount(3);
+      console.log('购物车跨交付方式拆单、部分勾选、支付资格及刷新恢复通过');
     }
     const notes = products.find((x) => x.title.startsWith('Netflix 4K 家庭组'));
     assert.ok(notes);
@@ -700,6 +760,36 @@ export async function classicBrowser(origin) {
     assert.equal(updated.wallet, overview.wallet);
     assert.equal(updated.counts.total, overview.counts.total + 1);
     console.log('会员模拟外部支付仅增加一单，余额未变');
+    if (local) {
+      await page.goto(origin + '/item/' + plus.sku);
+      await page.click('[data-payment-method="wechat_demo"]');
+      const mixed = page.locator('input[data-wallet-part]');
+      await expect(mixed).toHaveAttribute('data-wallet-part', '11.1');
+      await mixed.check();
+      const [reserved, tender] = await Promise.all([
+        page.waitForResponse(r => r.url().endsWith('/api/checkout') && r.request().method()==='POST'),
+        page.waitForResponse(r => r.url().endsWith('/payments') && r.request().method()==='POST'),
+        page.locator('main button[type=submit]').last().click(),
+      ]);
+      assert.equal(tender.status(),200);
+      assert.equal(BigInt((await tender.json()).cents)+1110n,BigInt((await reserved.json()).expectedCents));
+      await expect(memberCashier.locator('img')).toBeVisible();
+      await checkLayout('member-mixed');
+      const [mixedPaid]=await Promise.all([
+        page.waitForResponse(r=>r.url().startsWith(origin+'/api/demo/pay/')&&r.request().method()==='POST'),
+        memberCashier.locator('[data-sim="pay"]').click(),
+      ]);
+      assert.equal(mixedPaid.status(),200);
+      await expect(memberCashier).toHaveCount(0);
+      const [after] = await Promise.all([
+        page.waitForResponse(r=>r.url().endsWith('/api/finance/overview')),
+        page.goto(origin+'/account'),
+      ]);
+      const result=await after.json();
+      assert.equal(result.wallet,'0');
+      assert.equal(result.counts.total,updated.counts.total+1);
+      console.log('钱包补差金额、渠道实收与单次成交通过');
+    }
     await visit('/account/affiliate', 'affiliate');
     await visit('/account/tickets', 'tickets');
     await visit('/account/recharge', 'recharge');
