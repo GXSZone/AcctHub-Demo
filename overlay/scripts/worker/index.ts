@@ -222,10 +222,11 @@ async function openShop(
       }
       if (!role) return reply({ ok: true });
       const [actor] = await tx.execute<{ buyer: string }>(
-        sql`select buyer from accounts where tenant=${tenant} and email=${role.toLowerCase() + '@example.invalid'} and role=${role === 'agentB' ? 'agent' : role} and not suspended`
+        sql`with subject as (select buyer from accounts where tenant=${tenant} and email=${role.toLowerCase() + '@example.invalid'} and role=${role === 'agentB' ? 'agent' : role} and not suspended),
+        cleared as (delete from sessions where tenant=${tenant} and buyer=(select buyer from subject))
+        select buyer from subject`
       );
       if (!actor) return reply({ code: 'UNAUTHORIZED' }, 401);
-      await tx.execute(sql`delete from sessions where tenant=${tenant} and buyer=${actor.buyer}`);
       const token = await issueSession(tx, tenant, actor.buyer);
       await tx.execute(
         sql`update sessions set expires_at=least(expires_at,((${day}::date+1)::timestamp at time zone 'UTC')) where digest=${digest(token)}`
@@ -489,7 +490,7 @@ export async function catalogRead(request: Request, read: () => Promise<Response
 }
 
 export default {
-  async fetch(request: Request, env: Env) {
+  async fetch(request: Request, env: Env, ctx?: { waitUntil(task: Promise<void>): void }) {
     const { pathname, origin } = new URL(request.url);
     if (request.method === 'GET' && pathname === '/readyz')
       return reply({ revision: env.DEMO_REVISION, build: env.DEMO_BUILD, mode: 'demo', configured: !!(env.DEMO_DB || env.DEMO_DATABASE_URL), pooled: !!env.DEMO_DB });
@@ -586,6 +587,7 @@ export default {
         });
       }
       const client = connectDatabase(env);
+      let timeline: Promise<void> | undefined;
       try {
         const root = drizzle(client);
         // 只读浏览不消耗每日建店名额。首次登录或试购才建立场景，之后所有目录与策略都来自这家店。
@@ -728,17 +730,30 @@ export default {
         if (actor && order && response.ok) {
           if (pathname.endsWith('/refund') || pathname.startsWith('/api/demo/pay/'))
             await processRefund(root, actor);
-          // 按交易推进时间线，同号重试可接管上次未完成的任务。空闲不查库。
-          await withTenant(actor.tenant, async () => {
-            for (let i = 0; i < 2; i++) {
-              const result = await processNext(tenantDatabase(root), actor.tenant);
-              if (result !== 'done') break;
-            }
-          });
+          // 支付意图与库存提醒不会写入订单事件。交易提交后再投递时间线，租约到期可接管。
+          if (pathname !== '/api/restock-alerts' && !pathname.endsWith('/payments')) {
+            timeline = withTenant(actor.tenant, async () => {
+              const db = tenantDatabase(root);
+              for (let i = 0; i < 2; i++) {
+                if (await processNext(db, actor.tenant) !== 'done') break;
+              }
+            });
+          }
         }
         return response;
       } finally {
-        await client.end({ timeout: 1 });
+        // 后台工作完成前保留当前连接。清理失败不能把已经提交的支付改报为失败。
+        const finish = async () => {
+          try {
+            await timeline;
+          } catch {
+            console.warn('时间线待恢复');
+          } finally {
+            await client.end({ timeout: 1 }).catch(() => console.warn('连接清理失败'));
+          }
+        };
+        if (ctx) ctx.waitUntil(finish());
+        else await finish();
       }
     } catch (error) {
       if (error instanceof Conflict)
