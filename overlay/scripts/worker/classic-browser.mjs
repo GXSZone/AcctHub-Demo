@@ -568,6 +568,44 @@ export async function classicBrowser(origin) {
           if(role==='admin' && tab==='tickets'){
             await expect(page.getByRole('heading',{name:'全站售后工单总控中心',exact:true})).toBeVisible();
           }
+          if (role==='admin' && tab==='finance' && local) {
+            const report=page.locator('main .finance-main');
+            await expect(page.locator('.acct-support')).toHaveCount(0);
+            const slider=report.getByRole('slider');
+            await expect(slider).toHaveAttribute('max','29');
+            await report.getByRole('button',{name:'下一页',exact:true}).click();
+            await expect(report.getByText('2 / 2',{exact:true})).toBeVisible();
+            await report.getByRole('button',{name:'近 7 天'}).click();
+            await expect(slider).toHaveAttribute('max','6');
+            await expect(report.getByRole('button',{name:'下一页',exact:true})).toHaveCount(0);
+            await report.getByRole('button',{name:'净销售额',exact:true}).click();
+            await expect(slider).toHaveAccessibleName(/净销售额/);
+            await slider.press('Home');
+            await expect(slider).toHaveValue('0');
+            await slider.press('End');
+            await expect(slider).toHaveValue('6');
+            const audit=page.waitForResponse(r=>r.url().endsWith('/api/audit/export'));
+            const csv=page.waitForEvent('download');
+            await report.getByRole('button',{name:'导出 CSV 对账单'}).click();
+            assert.equal((await audit).status(),200);
+            const download=await csv;
+            try {
+              const content=await (await import('node:fs/promises')).readFile(await download.path(),'utf8');
+              const [header,...rows]=content.trim().split('\r\n');
+              assert.equal(header,'"day_utc","orders","sales_cny","tier_income_cny","fee_income_cny","cost_cny","commission_cny","refunds_cny","profit_cny"');
+              assert.equal(rows.length,7);
+              for(const row of rows){
+                const cents=row.split(',').slice(2).map(v=>BigInt(v.replace(/["'.]/g,'')));
+                const [sales,tier,fees,cost,commission,,profit]=cents;
+                assert.equal(profit,sales+tier+fees-cost-commission);
+              }
+            } finally {
+              await download.delete();
+            }
+            await report.getByRole('button',{name:'近 30 天'}).click();
+            await expect(slider).toHaveAttribute('max','29');
+            await page.evaluate(()=>window.scrollTo(0,0));
+          }
           await shot(`${role}-${tab}`);
           if(role==='admin' && new URL(origin).hostname==='127.0.0.1'){
             if(tab==='orders'){
@@ -634,6 +672,37 @@ export async function classicBrowser(origin) {
                 if(await alerts.count()) await expect(alerts).toHaveText(['巡检结果过期或尚未生成']);
               }else await expect(alerts).toHaveCount(0);
               await checkLayout('admin-tool-'+name);
+              if(local && name==='reports'){
+                await panel.getByRole('button',{name:'资金往来',exact:true}).click();
+                await expect(panel.getByRole('columnheader',{name:'渠道收款'})).toBeVisible();
+                await expect(panel.locator('tbody tr')).toHaveCount(31);
+                const start=panel.locator('input[type=date]').first();
+                await start.fill('9999-12-31');
+                await expect(alerts).toHaveText(['请选择 1 至 366 天，截止日不得早于起始日。']);
+                await expect(panel.locator('table')).toHaveCount(0);
+                await expect(panel.getByRole('button',{name:'导出 CSV'})).toHaveCount(0);
+                const single=page.waitForResponse(r=>r.url().includes('/api/finance/reports?')&&r.ok());
+                await start.fill(await panel.locator('input[type=date]').last().inputValue());
+                await expect(panel.locator('tbody tr')).toHaveCount(2);
+                await expect(panel.getByRole('slider')).toHaveCount(0);
+                // 仅替换当前页面的单日读请求，覆盖亏损、无流水两种绘图边界。
+                const sample=await (await single).json();
+                const endpoint='**/api/finance/reports?*';
+                const fixture=route=>route.fulfill({json:sample});
+                await page.route(endpoint,fixture);
+                try {
+                  for(const amount of ['-123','0']){
+                    for(const entry of [sample.total,...sample.days]){
+                      Object.assign(entry,{sales:'0',cost:amount==='0'?'0':'123',commission:'0',tierIncome:'0',feeIncome:'0',profit:amount});
+                    }
+                    await panel.locator('.report-period button').click();
+                    await expect(panel.locator('.finance-lead strong')).toHaveText(amount==='0'?'¥0.00':'¥-1.23');
+                    await expect(panel.locator('.finance-plot rect')).toHaveCount(amount==='0'?0:1);
+                  }
+                } finally {
+                  await page.unroute(endpoint,fixture);
+                }
+              }
               await button.click();
               await expect(primary).toBeVisible();
             }

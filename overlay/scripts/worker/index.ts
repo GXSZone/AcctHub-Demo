@@ -516,6 +516,7 @@ export default {
       (request.method === 'PATCH' && pathname === '/api/manage/site') ||
       (request.method === 'DELETE' && /^\/api\/manage\/site\/batch\/[a-f0-9-]{36}$/.test(pathname));
     const operating =
+      pathname === '/api/audit/export' ||
       siteWrite ||
       pathname === '/api/manage/site/batch' ||
       partial ||
