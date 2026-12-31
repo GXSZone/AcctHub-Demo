@@ -863,13 +863,19 @@ export async function classicBrowser(origin) {
     for (const action of ['refund', 'claim']) {
       await page.goto(origin + link);
       if (action === 'refund') {
+        // 会员资料可能晚于商品表单到达。先确认钱包身份，避免在切换结算上下文时提交游客报价。
+        await expect(page.locator('[data-payment-method="balance"]')).toContainText('50.00');
         const coupon = page.locator('#order-coupon');
         await coupon.fill('BETA1，BETA2');
-        const quote = page.waitForResponse(
-          (r) => r.url().endsWith('/api/quote') && r.request().postDataJSON().coupon === 'BETA2'
-        );
-        await coupon.press('Enter');
-        assert.equal((await (await quote).json()).price, '3790');
+        await expect(coupon).toHaveValue('BETA1，BETA2');
+        const quoted = code => page.waitForResponse(r =>
+          r.url() === origin + '/api/quote' && r.request().method() === 'POST' &&
+          r.request().postDataJSON().coupon === code);
+        const [first, best] = await Promise.all([quoted('BETA1'), quoted('BETA2'), coupon.press('Enter')]);
+        assert.equal(first.status(), 200);
+        assert.equal(best.status(), 200);
+        assert.equal((await first.json()).price, '3840');
+        assert.equal((await best.json()).price, '3790');
         await expect(page.locator('main')).toContainText('37.90');
       }
       await page.locator('[data-payment-method="balance"]').click();

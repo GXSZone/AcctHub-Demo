@@ -9,6 +9,10 @@ on:
         type: choice
         default: none
         options: [none, preview, public]
+      inspect_build:
+        description: 仅验收指定部署提交，必须与当前运行源码完全相同
+        type: string
+        default: ''
       publish:
         description: 验证通过后部署预览站和公开体验站
         type: boolean
@@ -46,6 +50,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         if: steps.source.outputs.sha != ''
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         if: steps.source.outputs.sha != ''
@@ -64,6 +69,7 @@ jobs:
       - name: 装配并串行验证
         if: steps.source.outputs.sha != ''
         env:
+          INSPECT_BUILD: ${{ inputs.inspect_build }}
           INSPECT: ${{ inputs.inspect || 'none' }}
           SOURCE_SHA: ${{ steps.source.outputs.sha }}
         run: |
@@ -75,6 +81,11 @@ jobs:
             pnpm run build
             pnpm test
           else
+            if [ -n "$INSPECT_BUILD" ]; then
+              [[ "$INSPECT_BUILD" =~ ^[0-9a-f]{40}$ ]]
+              git merge-base --is-ancestor "$INSPECT_BUILD" HEAD
+              git diff --exit-code "$INSPECT_BUILD" HEAD -- . ':(exclude).github/workflows/deploy.yml' ':(exclude)overlay/scripts/worker/classic-browser.mjs'
+            fi
             cd .build
             node --input-type=module <<'JS'
             import assert from 'node:assert/strict';
@@ -88,7 +99,7 @@ jobs:
               assert.ok(r.ok);
               const result = await r.json();
               assert.ok(result.configured && result.pooled);
-              assert.equal(result.build, process.env.GITHUB_SHA);
+              assert.equal(result.build, process.env.INSPECT_BUILD || process.env.GITHUB_SHA);
               assert.equal(result.revision, process.env.SOURCE_SHA);
             }
             await ready();
