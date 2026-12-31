@@ -6,6 +6,15 @@ export default {
     if (pathname !== '/readyz' && !pathname.startsWith('/api/')) return new Response(null, { status: 404 });
     if (request.method !== 'GET' && request.headers.get('origin') !== origin)
       return Response.json({ code: 'FORBIDDEN' }, { status: 403 });
+    if (request.method === 'GET' && pathname === '/api/setup/status')
+      return Response.json({
+        initialized: true,
+        requires_setup: false,
+        is_production: false,
+        has_admin_secret: false,
+      });
+    if (request.method === 'GET' && pathname === '/api/oidc/status')
+      return Response.json({ enabled: false, linked: false });
     if (!env.DEMO_EDGE_KEY || !/^https:\/\/accthub-demo-[a-z0-9-]+\.up\.railway\.app$|^http:\/\/127\.0\.0\.1:\d+$/.test(env.DEMO_API))
       return new Response(null, { status: 503 });
     const headers = new Headers({ 'x-demo-key': env.DEMO_EDGE_KEY, 'x-demo-origin': origin });

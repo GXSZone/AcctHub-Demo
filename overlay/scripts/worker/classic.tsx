@@ -9,7 +9,12 @@ import { toast } from '../../apps/web/classic/src/lib/toast';
 import { useCommonModalsI18n } from '../../apps/web/classic/src/i18n/namespaces/common-modals';
 import { api, installRequestHeaders } from '../../apps/web/shop';
 import { Banner } from './site/Banner';
-import { enter, scenarioContext } from './site/scenario';
+import { getAuthToken, getCurrentHostScope, setAuthToken } from '../../apps/web/classic/src/api/http';
+import { directory } from '../../apps/web/classic/src/api/platform';
+import { queryClient } from '../../apps/web/classic/src/app/query-client';
+import { queryKeys } from '../../apps/web/classic/src/queries/query-keys';
+import { products } from './products';
+import { enter, initialCatalog, scenarioContext } from './site/scenario';
 
 // 仅清理体验站前一天的临时查单凭据。
 try {
@@ -22,7 +27,7 @@ try {
   /* 禁用存储时仍可访问公开目录。 */
 }
 
-installRequestHeaders(() => ({ 'X-Store-Context': scenarioContext() }));
+installRequestHeaders((path) => ({ 'X-Store-Context': scenarioContext(path) }));
 const post = (data: object) => ({ method: 'POST', body: JSON.stringify(data) });
 const methods = [
   { id: 'demo_instant', name: '模拟支付', description: '', enabled: 1 },
@@ -72,6 +77,11 @@ function Cashier({ intent, token, refresh, close }: ComponentProps<HostedCheckou
 const history = z.object({ paid: z.array(z.string()) });
 const providers = ['Stripe', 'Alipay', 'Epay', 'USDT'] as const;
 installHost({
+  initialProducts(category) {
+    if (location.pathname !== '/' || !initialCatalog()) return;
+    const { items } = directory(products, 'AcctHub', '');
+    return category === 'all' ? items : items.filter((item) => item.is_featured);
+  },
   Banner,
   orderCode: async (request) => {
     const { inbox } = await api(z.object({ inbox: z.string().length(24) }), '', '/guest/mailbox', post(request));
@@ -124,3 +134,22 @@ installHost({
     },
   },
 });
+
+// 新场景从与建店事务相同的公开商品模板起步。数据立即过期，让正常目录查询更新库存和策略。
+const initialToken = getAuthToken();
+if (location.pathname === '/' && !initialToken && initialCatalog()) {
+  const { bootstrap } = directory(products, 'AcctHub', '演示商城 · 仅供体验，请勿提交真实资料或资金。每日 UTC 00:00 重置。');
+  const stale = { updatedAt: 1 };
+  queryClient.setQueryData(queryKeys.bootstrap(getCurrentHostScope()), bootstrap, stale);
+}
+
+// 刷新后若旧会话已被明确拒绝，回到同一场景的游客目录。网络故障不能退出账号。
+if (initialToken) {
+  const stop = queryClient.getQueryCache().subscribe(({ query }) => {
+    if (query.queryKey[0] !== 'storefront' || query.state.error?.message !== 'UNAUTHORIZED') return;
+    stop();
+    if (getAuthToken() !== initialToken) return;
+    setAuthToken(null);
+    void queryClient.invalidateQueries({ queryKey: ['storefront'] });
+  });
+}

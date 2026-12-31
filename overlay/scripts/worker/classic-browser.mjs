@@ -27,7 +27,7 @@ async function weakNetwork(browser, origin) {
     const item=page.locator('a[href^="/item/"]:visible').first();
     await item.waitFor({timeout:30000});
     const ready=Date.now()-start;
-    assert.deepEqual({catalogs,policies},{catalogs:1,policies:1},'首屏重复读取商城或游客策略');
+    await baseExpect.poll(() => ({catalogs,policies})).toEqual({catalogs:1,policies:1});
     await item.click();
     await page.getByText('选择方案与规格',{exact:true}).first().waitFor({timeout:15000});
     const detail=Date.now()-start-ready;
@@ -39,10 +39,36 @@ async function weakNetwork(browser, origin) {
   }
 }
 
+async function initialDirectory(browser, origin) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    // 后端休眠时不能把首页渲染成空店。恢复后以实际返回的可售商品为准。
+    await page.route('**/api/site', route => route.abort());
+    await page.goto(origin, { waitUntil: 'domcontentloaded' });
+    const rows = page.locator('.acct-catalog-row');
+    await baseExpect(rows).toHaveCount(products.filter(item => item.featured).length);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await baseExpect(rows).toHaveCount(products.filter(item => item.featured).length);
+    await page.unroute('**/api/site');
+    await page.route('**/api/shops/*', route => route.fulfill({ json: {
+      offers: [products[0]], brand: 'AcctHub', announcement: '', paused: false,
+    } }));
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await baseExpect(rows).toHaveCount(1, {timeout: 15000});
+    await baseExpect(rows.first()).toContainText(products[0].title);
+    await page.unroute('**/api/shops/*');
+    await page.evaluate(() => sessionStorage.setItem('accthub.store.session', '0'.repeat(64)));
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await baseExpect.poll(() => page.evaluate(() => sessionStorage.getItem('accthub.store.session') === null)).toBe(true);
+    await baseExpect(rows).toHaveCount(products.filter(item => item.featured).length, { timeout: 15000 });
+    console.log('新访客目录、断连刷新、实时商品替换和失效会话恢复通过');
+  } finally { await page.close(); }
+}
+
 export async function classicBrowser(origin) {
   const browser = await chromium.launch();
   try {
-    if(new URL(origin).hostname==='127.0.0.1') await weakNetwork(browser,origin);
+    if(new URL(origin).hostname==='127.0.0.1') { await initialDirectory(browser, origin); await weakNetwork(browser,origin); }
     const errors = [];
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const local = new URL(origin).hostname === '127.0.0.1';
