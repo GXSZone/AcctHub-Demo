@@ -5,7 +5,7 @@
   "packageManager": "pnpm@10.34.9",
   "scripts": {
     "assemble": "node prepare.mjs",
-    "build": "node bundle.mjs && pnpm --dir .build exec vite build apps/web/classic --mode sandbox --config scripts/worker/vite.config.ts --outDir ../../../scripts/worker/dist --emptyOutDir && node -e \"require('node:fs').copyFileSync('.build/scripts/worker/site/public/_headers','.build/scripts/worker/dist/_headers')\" && wrangler deploy --cwd .build --config wrangler.jsonc --dry-run",
+    "build": "pnpm --dir .build exec vite build apps/web/classic --mode sandbox --config scripts/worker/vite.config.ts --outDir ../../../scripts/worker/dist --emptyOutDir && node -e \"require('node:fs').copyFileSync('.build/scripts/worker/site/public/_headers','.build/scripts/worker/dist/_headers')\" && wrangler deploy --cwd .build --config wrangler.jsonc --dry-run",
     "test": "pnpm --dir .build exec tsc --noEmit && pnpm --dir .build exec vitest run apps/web/classic/src/api/recharge.test.ts && cd .build && node scripts/demo-browser.ts && node scripts/worker/test.mjs",
     "publish": "cd .build && node scripts/worker/deploy.mjs"
   },

@@ -33,7 +33,8 @@ import { startGuest, recoverGuest, mailboxGuest, trialCoupons } from './guest.ts
 import { products } from './products.ts';
 
 type Env = {
-  pool: ReturnType<typeof database>;
+  DEMO_DATABASE_URL?: string;
+  DEMO_DB?: { connectionString: string };
   DEMO_REVISION?: string;
   DEMO_BUILD?: string;
 };
@@ -50,15 +51,20 @@ export function actorFor(seed: string, day: string) {
   const hex = digest(`market7|${day}|${seed}`);
   return hex.slice(0, 32).replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12})$/, '$1-$2-4$3-8$4-$5');
 }
-// 进程共享受限连接池，事务结束后释放连接，不缓存查询结果。
+// 连接仅在当前请求存活。远端由 Hyperdrive 复用到 Neon 的 TLS 连接，禁止缓存查询结果。
 const options = {
-  max: 4,
-  idle_timeout: 30,
+  max: 1,
   connect_timeout: 8,
   // 项目只使用驱动内置类型，避免每次请求重新扫描 pg_type。
   fetch_types: false,
   onnotice: () => undefined,
 };
+function connectDatabase(env: Env) {
+  if (env.DEMO_DB) return postgres(env.DEMO_DB.connectionString, options);
+  if (!env.DEMO_DATABASE_URL) throw new Error('缺少演示库绑定');
+  return database(env.DEMO_DATABASE_URL);
+}
+
 export function database(raw: string) {
   const url = new URL(raw);
   const local = url.hostname === '127.0.0.1';
@@ -449,7 +455,7 @@ const shopOperation =
   /^\/api\/(?:partnerships(?:\/settle|\/[a-f0-9-]{36}\/(?:accept|end|return|sync|price))?|manage\/(?:listings(?:\/copy)?|products(?:\/[a-f0-9-]{36}\/archive)?))$/;
 const partialRefund =
   /^\/api\/(?:orders\/[a-f0-9-]{36}\/partial-refunds|partial-refunds\/[a-f0-9-]{36}\/check)$/;
-// 共用连接池和路由，事务及店铺上下文仅在请求内传递。
+// 每个隔离实例只注册一次公共路由。连接仅在本次 fetch 内可用，绝不跨请求共享客户端。
 const connections = new AsyncLocalStorage<PostgresJsDatabase>();
 const router = createApp(
   new Proxy({} as PostgresJsDatabase, {
@@ -487,7 +493,7 @@ export default {
   async fetch(request: Request, env: Env, ctx?: { waitUntil(task: Promise<void>): void }) {
     const { pathname, origin } = new URL(request.url);
     if (request.method === 'GET' && pathname === '/readyz')
-      return reply({ revision: env.DEMO_REVISION, build: env.DEMO_BUILD, mode: 'demo', configured: true, pooled: true, runtime: "node" });
+      return reply({ revision: env.DEMO_REVISION, build: env.DEMO_BUILD, mode: 'demo', configured: !!(env.DEMO_DB || env.DEMO_DATABASE_URL), pooled: !!env.DEMO_DB });
     if (request.method === 'GET' && pathname === '/api/setup/status')
       return reply({
         initialized: true,
@@ -571,9 +577,16 @@ export default {
       return reply({ code: 'UNAUTHORIZED' }, 401);
     try {
       if (!receipt && request.method === 'GET' && catalogPaths.has(pathname)) {
-        return await catalogRead(request, async () => dispatch(drizzle(env.pool), request));
+        return await catalogRead(request, async () => {
+          const connection = connectDatabase(env);
+          try {
+            return await dispatch(drizzle(connection), request);
+          } finally {
+            await connection.end({ timeout: 1 }).catch(() => console.warn('目录连接清理失败', pathname));
+          }
+        });
       }
-      const client = env.pool;
+      const client = connectDatabase(env);
       let timeline: Promise<void> | undefined;
       try {
         const root = drizzle(client);
@@ -729,11 +742,18 @@ export default {
         }
         return response;
       } finally {
-        if (timeline) {
-          const finish = timeline.catch(() => console.warn('时间线待恢复'));
-          if (ctx) ctx.waitUntil(finish);
-          else await finish;
-        }
+        // 后台工作完成前保留当前连接。清理失败不能把已经提交的支付改报为失败。
+        const finish = async () => {
+          try {
+            await timeline;
+          } catch {
+            console.warn('时间线待恢复');
+          } finally {
+            await client.end({ timeout: 1 }).catch(() => console.warn('连接清理失败'));
+          }
+        };
+        if (ctx) ctx.waitUntil(finish());
+        else await finish();
       }
     } catch (error) {
       if (error instanceof Conflict)
