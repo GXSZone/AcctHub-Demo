@@ -100,7 +100,7 @@ jobs:
       - name: 先验收预览站，再部署公开站
         if: github.event_name == 'workflow_dispatch' && inputs.publish && inputs.inspect == 'none' && steps.source.outputs.sha != ''
         env:
-          DEMO_HYPERDRIVE_ID: ${{ vars.DEMO_HYPERDRIVE_ID }}
+          DEMO_API: ${{ vars.DEMO_API }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           GH_TOKEN: ${{ github.token }}

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
 import { classicBrowser } from "./classic-browser.mjs";
 import { verify } from "./verify.mjs";
@@ -34,12 +34,10 @@ const passed = execFileSync(
 if (passed !== revision) throw new Error("自部署源码尚未通过 CI");
 const build = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 if (!/^[a-f0-9]{40}$/.test(build)) throw new Error("无效的体验站版本");
-const id = process.env.DEMO_HYPERDRIVE_ID;
-if (!id || !/^[a-f0-9]{32}$/.test(id) || /^0+$/.test(id))
-  throw new Error('缺少演示库 Hyperdrive ID');
-const config = JSON.parse(readFileSync('wrangler.jsonc','utf8'));
-config.hyperdrive = [{binding:'DEMO_DB', id}];
-writeFileSync('wrangler.live.json', JSON.stringify(config));
+const api = process.env.DEMO_API;
+if (!api || !/^https:\/\/accthub-demo-[a-z0-9-]+\.onrender\.com$/.test(api)) throw new Error('缺少演示 API 地址');
+const backend = await (await fetch(api + '/readyz')).json();
+if (backend.revision !== revision || backend.build !== build || backend.runtime !== 'node') throw new Error('后端版本不匹配');
 const env = { ...process.env };
 delete env.GH_TOKEN;
 delete env.GITHUB_TOKEN;
@@ -66,14 +64,15 @@ for (const name of ["accthub-demo-rc", "accthub-demo"]) {
 			"../node_modules/wrangler/bin/wrangler.js",
 			"deploy",
 			"--config",
-			"wrangler.live.json",
+			"wrangler.jsonc",
 			"--name",
 			name,
 			"--var",
 			`DEMO_REVISION:${revision}`,
 			"--var",
 			`DEMO_BUILD:${build}`,
-			"--keep-vars",
+			"--var", "DEMO_API:" + api,
+			...(env.DEMO_SECRETS_FILE ? ["--secrets-file", env.DEMO_SECRETS_FILE] : []),
 		],
 		{ stdio: "inherit", env },
 	);
