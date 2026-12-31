@@ -61,7 +61,7 @@ const options = {
 };
 export function database(raw: string) {
   const url = new URL(raw);
-  const local = url.hostname === '127.0.0.1';
+  const local = url.hostname === '127.0.0.1' || url.hostname === 'demo-db';
   if (
     !['postgres:', 'postgresql:'].includes(url.protocol) ||
     url.username !== 'accthub_runtime' ||

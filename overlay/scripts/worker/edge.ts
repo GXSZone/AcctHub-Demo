@@ -1,4 +1,4 @@
-type Bindings = { DEMO_API: string; DEMO_EDGE_KEY: string; DEMO_BUILD: string; DEMO_REVISION: string };
+type Bindings = { ORIGIN?: { fetch(request: Request): Promise<Response> }; DEMO_API: string; DEMO_EDGE_KEY: string; DEMO_BUILD: string; DEMO_REVISION: string };
 
 export default {
   async fetch(request: Request, env: Bindings) {
@@ -6,16 +6,16 @@ export default {
     if (pathname !== '/readyz' && !pathname.startsWith('/api/')) return new Response(null, { status: 404 });
     if (request.method !== 'GET' && request.headers.get('origin') !== origin)
       return Response.json({ code: 'FORBIDDEN' }, { status: 403 });
-    if (request.method === 'GET' && pathname === '/api/setup/status')
+    if (!env.ORIGIN && request.method === 'GET' && pathname === '/api/setup/status')
       return Response.json({
         initialized: true,
         requires_setup: false,
         is_production: false,
         has_admin_secret: false,
       });
-    if (request.method === 'GET' && pathname === '/api/oidc/status')
+    if (!env.ORIGIN && request.method === 'GET' && pathname === '/api/oidc/status')
       return Response.json({ enabled: false, linked: false });
-    if (!env.DEMO_EDGE_KEY || !/^https:\/\/accthub-demo-[a-z0-9-]+\.up\.railway\.app$|^http:\/\/127\.0\.0\.1:\d+$/.test(env.DEMO_API))
+    if (!env.DEMO_EDGE_KEY || (!env.ORIGIN && !/^https:\/\/accthub-demo-[a-z0-9-]+\.up\.railway\.app$|^http:\/\/127\.0\.0\.1:\d+$/.test(env.DEMO_API)))
       return new Response(null, { status: 503 });
     const headers = new Headers({ 'x-demo-key': env.DEMO_EDGE_KEY, 'x-demo-origin': origin });
     for (const key of ['authorization','content-type','origin','x-store-context','x-visit','x-visit-source','accept-language','idempotency-key']) {
@@ -30,9 +30,11 @@ export default {
         return Response.json({ code: 'INVALID' }, { status: 400 });
       const body = request.body ? await request.arrayBuffer() : null;
       if (body && body.byteLength !== length) return Response.json({ code: 'INVALID' }, { status: 400 });
-      const response = await fetch(env.DEMO_API + pathname + search, {
+      const target = env.ORIGIN ? 'http://web:8080' : env.DEMO_API;
+      const upstream = new Request(target + pathname + search, {
         method: request.method, headers, body, redirect: 'manual',
       });
+      const response = env.ORIGIN ? await env.ORIGIN.fetch(upstream) : await fetch(upstream);
       if (response.status >= 300 && response.status < 400) return unavailable();
       if (pathname === '/readyz') {
         const status = await response.json();
