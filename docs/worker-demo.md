@@ -32,9 +32,9 @@
 
 - 正式入口为 `apps/web/classic/src/main.tsx` 和 `apps/api/main.ts`，后台为 `apps/jobs/main.ts`。Docker 镜像不复制 `scripts/worker`，也不注册模拟登录接口。正式部署仍需自己创建管理员、配置数据密钥和商户。禁止在正式环境启用演示配置。
 - 演示独立入口在 `scripts/worker`。页面使用与自托管相同的 Beta 2 入口，API 复用交易、履约、会话与复式账本模块。写操作按白名单开放体验登录、充值、下单、售后、偏好，以及场景内的上架审核、供货协议和服务费等功能。真实注册、修改密码、资金渠道、外部采购、提现、密钥变更和外部通知不开放。
-- Worker 每个请求最多使用一个 PostgreSQL 连接，请求结束关闭。演示构建关闭周期轮询，每次成功交易最多推进两次时间线任务。重试使用原订单请求号。页面静态资源和版本探针不访问 PostgreSQL。
+- Node 服务最多使用四个 PostgreSQL 连接，闲置 30 秒释放。演示构建关闭周期轮询，每次成功交易最多推进两次时间线任务。重试使用原订单请求号。页面静态资源和版本探针不访问 PostgreSQL。
 - 每个 UTC 日最多创建 300 个体验场景，每个场景共用一家主店、最多两家体验分店。每店交易与供货、上架等管理操作分别限制为 60 次尝试。数据库达到 400,000,000 字节后暂停创建新店。如需回收空间，先建立新的独立演示库，验证并切换后再由维护者处理旧库。禁止清空正式账本。
 
 ## 构建与部署
 
-参见[维护手册](../README.md)。使用独立 Neon PostgreSQL 16 数据库 accthub_demo，运行账户 accthub_runtime。预览站和公开站均应事先配置 Worker 机密 DEMO_DATABASE_URL。
+参见[维护手册](../README.md)。使用独立 Neon PostgreSQL 16 数据库 accthub_demo，运行账户 accthub_runtime。数据库连接只配置到 Railway，两个 Worker 仅配置入口机密和 API 地址。

@@ -1,3 +1,5 @@
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -42,7 +44,7 @@ assert.notEqual(actorFor(seed, '2026-12-27'), actorFor(seed, '2026-12-28'));
 assert.throws(() => database('postgres://postgres:invalid@127.0.0.1/accthub_demo'));
 assert.throws(() => database('postgres://accthub_runtime:invalid@127.0.0.1/accthub'));
 const { port, password, close } = await temporaryDatabase();
-let worker;
+let worker, backend;
 try {
   const runtime = randomBytes(32).toString('hex');
   execFileSync(process.execPath, ['scripts/pg-migrate.mjs'], {
@@ -55,9 +57,21 @@ try {
   });
   const revision = randomUUID();
   await waitForMemory('本地 Worker');
-  process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_DEMO_DB =
-    `postgres://accthub_runtime:${runtime}@127.0.0.1:${port}/accthub_demo`;
-  worker = await unstable_dev('scripts/worker/index.ts', {
+  const key = randomBytes(32).toString('hex');
+  backend = fork('scripts/worker/test-api.mjs', {
+    execArgv: ['--max-old-space-size=224'],
+    env: {
+      DEMO_DATABASE_URL: `postgres://accthub_runtime:${runtime}@127.0.0.1:${port}/accthub_demo`,
+      DEMO_EDGE_KEY: key, DEMO_REVISION: revision,
+    },
+  });
+  const [apiPort] = await Promise.race([
+    once(backend, 'message'),
+    once(backend, 'exit').then(() => { throw new Error('独立 API 启动失败'); }),
+  ]);
+  const api = 'http://127.0.0.1:' + apiPort;
+  assert.equal((await fetch(api + '/api/site')).status, 403);
+  worker = await unstable_dev('scripts/worker/edge.ts', {
     config: 'wrangler.jsonc',
     ip: '127.0.0.1',
     port: 0,
@@ -65,7 +79,7 @@ try {
     persist: false,
     logLevel: 'error',
     vars: {
-      DEMO_REVISION: revision,
+      DEMO_REVISION: revision, DEMO_BUILD: 'test', DEMO_API: api, DEMO_EDGE_KEY: key,
     },
     experimental: { disableExperimentalWarning: true },
   });
@@ -77,10 +91,16 @@ try {
   await waitForMemory('浏览器');
   await classicBrowser(origin);
 } finally {
-  delete process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_DEMO_DB;
+
   try {
     await worker?.stop();
   } finally {
-    close();
+    try {
+      if (backend?.connected) {
+        const done = once(backend, 'exit');
+        backend.disconnect();
+        assert.equal((await done)[0], 0);
+      }
+    } finally { close(); }
   }
 }
