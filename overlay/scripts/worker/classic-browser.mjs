@@ -457,13 +457,26 @@ export async function classicBrowser(origin) {
         await shot('demo-login');
         await page.click(`#demo-${role}`);
       } else {
-        await page.click('.demo-banner summary');
-        await expect(page.locator(`#switch-${role}`)).toBeEnabled();
-        const [navigation] = await Promise.all([
-          page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
-          page.click(`#switch-${role}`),
+        // 首页的收银台与商城查询会改变按钮禁用状态，待初次加载结束再切换。
+        const banner = page.locator('.demo-banner');
+        await banner.locator(':scope > summary').click();
+        await expect(page.locator('.acct-catalog-row').first()).toBeVisible();
+        await expect(banner).toHaveAttribute('aria-busy', 'false');
+        const button = banner.locator('#switch-' + role);
+        await expect(button).toBeEnabled();
+        // 明确验证本次角色、原场景、登录结果和目标文档。拒绝把无关跳转当作切换成功。
+        const [, navigation] = await Promise.all([
+          page.waitForResponse((r) => r.url() === origin + '/api/demo/login' && r.request().method() === 'POST')
+            .then((r) => {
+              assert.equal(r.request().postDataJSON().role, role);
+              assert.ok(r.request().postDataJSON().seed === scene);
+              assert.equal(r.status(), 200, role + ' 登录失败，HTTP ' + r.status());
+            }),
+          page.waitForResponse((r) => r.request().isNavigationRequest() && r.url() === origin + '/agent'),
+          button.click(),
         ]);
-        assert.equal(navigation?.status(), 200);
+        assert.equal(navigation.status(), 200);
+        await page.waitForURL(origin + '/agent', { waitUntil: 'domcontentloaded' });
       }
       await page.waitForSelector('.demo-banner summary');
       await page.waitForLoadState('networkidle');
