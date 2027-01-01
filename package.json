@@ -5,7 +5,7 @@
   "packageManager": "pnpm@10.34.9",
   "scripts": {
     "assemble": "node prepare.mjs",
-    "build": "node bundle.mjs && pnpm --dir .build exec vite build apps/web/classic --mode sandbox --config scripts/worker/vite.config.ts --outDir ../../../scripts/worker/dist --emptyOutDir && node -e \"require('node:fs').copyFileSync('.build/scripts/worker/site/public/_headers','.build/scripts/worker/dist/_headers')\" && node origin/prepare.mjs && node origin/config.mjs --dry-run && wrangler deploy --config .build/origin-dry.json --dry-run",
+    "build": "node bundle.mjs && pnpm --dir .build exec vite build apps/web/classic --mode sandbox --config scripts/worker/vite.config.ts --outDir ../../../scripts/worker/dist --emptyOutDir && node origin/prepare.mjs && node origin/config.mjs --dry-run && wrangler deploy --config .build/origin-dry.json --dry-run",
     "test": "node origin/test.mjs && node origin/manifest.test.mjs && pnpm --dir .build exec tsc --noEmit && pnpm --dir .build exec vitest run apps/web/classic/src/api/recharge.test.ts && cd .build && node scripts/worker/daily.test.mjs && node scripts/worker/test.mjs",
     "inspect": "node origin/inspect.mjs",
     "deploy:origin": "node origin/config.mjs && wrangler deploy --config .build/origin-worker.json --name accthub-demo-rc && node origin/inspect.mjs preview && wrangler deploy --config .build/origin-worker.json --name accthub-demo && node origin/inspect.mjs public"

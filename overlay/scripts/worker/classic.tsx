@@ -13,7 +13,7 @@ import { getAuthToken, getAuthScope } from '../../apps/web/classic/src/api/http'
 import { directory } from '../../apps/web/classic/src/api/platform';
 import { queryClient } from '../../apps/web/classic/src/app/query-client';
 import { queryKeys } from '../../apps/web/classic/src/queries/query-keys';
-import { products } from './products';
+import { products, welcome } from './products';
 import { enter, initialCatalog, scenarioContext } from './site/scenario';
 
 // 仅清理体验站前一天的临时查单凭据。
@@ -71,11 +71,11 @@ function Cashier({ intent, token, refresh, close }: ComponentProps<HostedCheckou
 }
 const history = z.object({ paid: z.array(z.string()) });
 const providers = ['Stripe', 'Alipay', 'Epay', 'USDT'] as const;
+let initial: ReturnType<typeof directory> | undefined;
 installHost({
-  initialProducts(category) {
+  initialDirectory() {
     if (location.pathname !== '/' || !initialCatalog()) return;
-    const { items } = directory(products, 'AcctHub', '');
-    return category === 'all' ? items : items.filter((item) => item.is_featured);
+    return (initial ??= directory(products, 'AcctHub', welcome));
   },
   Banner,
   orderCode: async (request) => {

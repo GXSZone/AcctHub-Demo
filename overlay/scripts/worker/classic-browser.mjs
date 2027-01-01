@@ -23,19 +23,21 @@ async function weakNetwork(browser, origin) {
     page.on('response', (r) => {
       if (r.status() >= 500) errors.push(r.status());
     });
-    let catalogs = 0,
-      policies = 0;
+    let catalogs = 0;
+    const extra = [];
     page.on('request', (req) => {
       const path = new URL(req.url()).pathname;
-      if (/^\/api\/shops\/[^/]+$/.test(path)) catalogs++;
-      if (path === '/api/guest/policy') policies++;
+      if (path === '/api/storefront') catalogs++;
+      if (path === '/api/site' || path === '/api/guest/policy' || /^\/api\/shops\/[^/]+$/.test(path))
+        extra.push(path);
     });
     const start = Date.now();
     await page.goto(origin, { waitUntil: 'domcontentloaded', timeout: 30000 });
     const item = page.locator('a[href^="/item/"]:visible').first();
     await item.waitFor({ timeout: 30000 });
     const ready = Date.now() - start;
-    await baseExpect.poll(() => ({ catalogs, policies })).toEqual({ catalogs: 1, policies: 1 });
+    await baseExpect.poll(() => catalogs).toBe(1);
+    assert.deepEqual(extra, []);
     await item.click();
     await page.getByText('选择方案与规格', { exact: true }).first().waitFor({ timeout: 15000 });
     const detail = Date.now() - start - ready;
@@ -51,17 +53,21 @@ async function initialDirectory(browser, origin) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
     // 后端休眠时不能把首页渲染成空店。恢复后以实际返回的可售商品为准。
-    await page.route('**/api/site', (route) => route.abort());
+    await page.route('**/api/storefront?*', (route) => route.abort());
     await page.goto(origin, { waitUntil: 'domcontentloaded' });
     const rows = page.locator('.acct-catalog-row');
     await baseExpect(rows).toHaveCount(products.filter((item) => item.featured).length);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await baseExpect(rows).toHaveCount(products.filter((item) => item.featured).length);
-    await page.unroute('**/api/site');
-    await page.route('**/api/shops/*', (route) =>
+    await page.unroute('**/api/storefront?*');
+    await page.route('**/api/storefront?*', (route) =>
       route.fulfill({
         json: {
           offers: [products[0]],
+          slug: 'fixture',
+          methods: [],
+          enabled: true,
+          overrides: {},
           brand: 'AcctHub',
           announcement: '',
           paused: false,
@@ -71,7 +77,7 @@ async function initialDirectory(browser, origin) {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await baseExpect(rows).toHaveCount(1, { timeout: 15000 });
     await baseExpect(rows.first()).toContainText(products[0].title);
-    await page.unroute('**/api/shops/*');
+    await page.unroute('**/api/storefront?*');
     await page.evaluate(() => sessionStorage.setItem('accthub.store.session', '0'.repeat(64)));
     await page.reload({ waitUntil: 'domcontentloaded' });
     await baseExpect
@@ -131,7 +137,10 @@ export async function classicBrowser(origin) {
       assert.equal(payment.status(), 200);
       await page.waitForURL(/\/orders(?:\?|$)/);
     };
-    // 通过 Worker 本身验证静态资源与深链接，禁止外部字体影响回归。
+    // 线上也必须使用同源字体。保留外部请求拦截，发现尝试就让检查失败。
+    const homeRequests = [];
+    const recordHome = (req) => homeRequests.push({ url: new URL(req.url()), type: req.resourceType() });
+    page.on('request', recordHome);
     await page.route('**/*', (route) =>
       new URL(route.request().url()).origin === origin ? route.continue() : route.abort()
     );
@@ -333,6 +342,36 @@ export async function classicBrowser(origin) {
       console.log(label);
     };
     await visit('/', 'storefront');
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    page.off('request', recordHome);
+    const startup = homeRequests.filter((r) => r.url.protocol === 'https:' || r.url.protocol === 'http:');
+    assert.ok(
+      startup.every((r) => r.url.origin === origin),
+      '首页不能请求外部资源'
+    );
+    const entryScripts = startup.filter((r) => r.type === 'script');
+    assert.ok(entryScripts.length <= 6, '首屏脚本分片过多');
+    for (const { url } of entryScripts)
+      assert.doesNotMatch(
+        url.pathname,
+        /ProductCheckoutForm|ProductDetailPage|SupportConfigEditor|theme-preload/
+      );
+    const homeFonts = startup.filter((r) => r.type === 'font');
+    assert.equal(homeFonts.length, 5, '简体中文首屏只需要五个字体分段');
+    for (const { url } of homeFonts)
+      assert.match(
+        url.pathname,
+        /^\/assets\/(?:(?:inter|jetbrainsmono|newsreader)-latin|noto(?:sans|serif)sc-home)-[\w-]{8,}\.woff2$/
+      );
+    assert.equal(startup.filter((r) => r.url.pathname === '/api/storefront').length, 1);
+    assert.equal(
+      startup.filter((r) => r.url.pathname === '/api/site' || r.url.pathname === '/api/guest/policy').length,
+      0
+    );
+    assert.ok(
+      await page.evaluate(() => [...document.fonts].filter((face) => face.status === 'loaded').length >= 5)
+    );
+    console.log('首页同源字体、入口分块和目录请求通过', homeFonts.length, entryScripts.length);
     if (new URL(origin).hostname === '127.0.0.1') {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       const skip = page.locator('.acct-skip-link');
@@ -590,7 +629,7 @@ export async function classicBrowser(origin) {
         await expect(network).toContainText('sub-b-');
         await shot('agent-b-switch');
         const [branchSite] = await Promise.all([
-          page.waitForResponse((r) => r.url() === origin + '/api/site'),
+          page.waitForResponse((r) => new URL(r.url()).pathname === '/api/storefront'),
           page.click('#guest-store-b'),
         ]);
         assert.match((await branchSite.json()).slug, /^sub-b-/);

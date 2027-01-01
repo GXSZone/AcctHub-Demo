@@ -114,25 +114,32 @@ export function runtime(url: string, day: string, schema: Schema) {
     if (Date.now() - pulse > 30000 || failed.size) return { ready: false, reason: 'jobs' };
     return { ready: true };
   }
-  async function metrics(tenant?: string) {
-    const [row] = await db.execute<{
-      waiting: number;
-      oldest: number;
-      scenarios: number;
-      bytes: number;
-      existing: boolean;
-    }>(sql`
-    select exists(select from tenants where tenant=${tenant ?? null}::uuid) as existing,count(*)::int as waiting,coalesce(greatest(0,extract(epoch from now()-min(available_at))),0)::int as oldest,
-     coalesce((select attempts from auth_limits where scope=${'demo:' + day}),0) as scenarios,
-     pg_database_size(current_database())::float8 as bytes
-    from jobs where status in ('ready','leased')`);
-    return { ...row, accepting: row.existing || (row.scenarios < 300 && row.bytes < 400000000) };
+  // 这里只显示体验名额。容量按当天数据库短暂合并读取，开店事务仍实时检查配额和空间。
+  let capacity: { until: number; room: Promise<boolean> } | undefined;
+  function hasRoom() {
+    if (!capacity || capacity.until <= Date.now()) {
+      const room = db
+        .execute<{ room: boolean }>(sql`select pg_database_size(current_database())<400000000 as room`)
+        .then((rows) => rows[0].room)
+        .catch((error) => {
+          if (capacity?.room === room) capacity = undefined;
+          throw error;
+        });
+      capacity = { until: Date.now() + 10000, room };
+    }
+    return capacity.room;
+  }
+  async function availability(tenant?: string) {
+    const [row] = await db.execute<{ existing: boolean; withinQuota: boolean }>(sql`select
+      exists(select from tenants where tenant=${tenant ?? null}::uuid) as existing,
+      coalesce((select attempts from auth_limits where scope=${'demo:' + day}),0)<300 as "withinQuota"`);
+    return { accepting: row.existing || (row.withinQuota && (await hasRoom())) };
   }
   return {
     pool,
     day,
     ready,
-    metrics,
+    availability,
     async close() {
       controller.abort();
       await loop;

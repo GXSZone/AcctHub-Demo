@@ -1,5 +1,7 @@
 import type { Offer } from '../../packages/contracts/store.ts';
 
+export const welcome = '演示商城 · 仅供体验，请勿提交真实资料或资金。每日 UTC 00:00 重置。';
+
 const rows: [string, string, string, number, string[]][] = [
   [
     'ChatGPT Plus 独享成品账号 · 周卡',

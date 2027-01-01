@@ -70,7 +70,7 @@ export function start(
       if (pathname === '/api/demo/status' && req.method === 'GET') {
         const seed = req.headers.get('x-store-context')?.slice(0, 64);
         const tenant = seed && /^[a-f0-9]{64}$/.test(seed) ? actorFor(seed, env.day) : undefined;
-        const data = await env.metrics(tenant).catch(() => null);
+        const data = await env.availability(tenant).catch(() => null);
         return Response.json(data ?? { accepting: false }, {
           status: data ? 200 : 503,
           headers: { 'cache-control': 'no-store' },

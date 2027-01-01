@@ -1,7 +1,34 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { pageHeaders } from '../overlay/scripts/worker/private-origin.ts';
+import {
+  writeFileSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+} from 'node:fs';
 import { resolve } from 'node:path';
 import { seal, validate } from './manifest.mjs';
 
+const web = '.build/scripts/worker/dist';
+const document = readFileSync(web + '/index.html', 'utf8');
+const scripts = [...document.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+if (scripts.length !== 1 || /fonts\.(?:googleapis|gstatic)\.com/i.test(document))
+  throw new Error('入口脚本或字体来源不符');
+const digest = createHash('sha256').update(scripts[0][1]).digest('base64');
+if (!pageHeaders['Content-Security-Policy'].includes("'sha256-" + digest + "'"))
+  throw new Error('主题脚本摘要未在内容安全策略中登记');
+writeFileSync(
+  web + '/_headers',
+  '/*\n' +
+    Object.entries(pageHeaders)
+      .map(([k, v]) => '  ' + k + ': ' + v)
+      .join('\n') +
+    '\n'
+);
 const out = resolve('.build/candidate');
 const meta = JSON.parse(readFileSync('.build/node/revision.json', 'utf8'));
 if (existsSync(out)) {

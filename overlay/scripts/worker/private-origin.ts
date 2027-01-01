@@ -2,6 +2,21 @@ import api, { upstreamHost } from './edge.ts';
 
 type Env = Parameters<typeof api.fetch>[1] & { ORIGIN: { fetch(request: Request): Promise<Response> } };
 
+// 只允许首帧前恢复配色与语言的固定脚本。装配时逐字节核对摘要。
+export const pageHeaders = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Robots-Tag': 'noindex',
+  'Referrer-Policy': 'no-referrer',
+  'Content-Security-Policy':
+    "default-src 'self'; script-src 'self' 'sha256-skDT7A7xwAbxqDBrCGzfeQB0NxnJNTRQs35pJA4+tbY='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+};
+const types: Record<string, RegExp> = {
+  js: /^(?:application|text)\/javascript(?:;|$)/i,
+  css: /^text\/css(?:;|$)/i,
+  woff2: /^(?:font\/woff2|application\/font-woff2)(?:;|$)/i,
+};
+const immutable = 'public, max-age=31536000, immutable';
+
 export default {
   async fetch(request: Request, env: Env, context: { waitUntil(task: Promise<unknown>): void }) {
     const { pathname, origin } = new URL(request.url);
@@ -9,14 +24,22 @@ export default {
     if (!env.ORIGIN) return unavailable();
     if (pathname.startsWith('/api/') || pathname === '/readyz') return api.fetch(request, env);
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
-    // 仅缓存带内容摘要的构建产物。回源不携带查询参数、身份或访客上下文。
-    const immutable = /^\/assets\/[\w.-]+-[\w-]{8,}\.(js|css)$/.test(pathname);
+
+    // 首页仅含静态应用外壳，按两个提交分别缓存。回源永远不携带身份、场景、查询参数。
+    const home = pathname === '/';
+    const extension = /^\/assets\/[\w.-]+-[\w-]{8,}\.(js|css|woff2)$/.exec(pathname)?.[1];
     const cache = (caches as CacheStorage & { default: Cache }).default;
-    const key = new Request(origin + pathname);
-    if (immutable && request.method === 'GET') {
+    const key =
+      request.method === 'GET' && (extension || home)
+        ? new Request(
+            origin + pathname + (home ? '?build=' + env.DEMO_BUILD + '&source=' + env.DEMO_REVISION : '')
+          )
+        : undefined;
+    if (key) {
       const hit = await cache.match(key).catch(() => undefined);
       if (hit) {
         const cached = new Response(hit.body, hit);
+        if (home) cached.headers.set('Cache-Control', 'no-store');
         cached.headers.set('X-AcctHub-Cache', 'HIT');
         return cached;
       }
@@ -35,23 +58,23 @@ export default {
     if (upstream.status >= 500 || (upstream.status >= 300 && upstream.status < 400)) return unavailable();
     const response = new Response(upstream.body, upstream);
     const headers = response.headers;
+    const type = headers.get('content-type') ?? '';
+    const eligible =
+      upstream.status === 200 &&
+      !headers.has('set-cookie') &&
+      !/\b(?:private|no-store)\b/i.test(headers.get('Cache-Control') ?? '');
+    const asset = eligible && extension && types[extension].test(type);
+    const shell = eligible && home && /^text\/html(?:;|$)/i.test(type);
     headers.delete('set-cookie');
-    headers.set('X-Content-Type-Options', 'nosniff');
-    headers.set('X-Robots-Tag', 'noindex');
-    headers.set('Referrer-Policy', 'no-referrer');
-    headers.set(
-      'Content-Security-Policy',
-      "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
-    );
-    const asset =
-      immutable &&
-      response.status === 200 &&
-      /^(application\/javascript|text\/(javascript|css))\b/.test(headers.get('content-type') ?? '');
-    headers.set('cache-control', asset ? 'public, max-age=31536000, immutable' : 'no-store');
-    if (asset && request.method === 'GET') {
-      context.waitUntil(cache.put(key, response.clone()).catch(() => console.warn('静态文件暂未缓存')));
+    headers.delete('X-AcctHub-Cache');
+    for (const [k, v] of Object.entries(pageHeaders)) headers.set(k, v);
+    headers.set('Cache-Control', asset ? immutable : 'no-store');
+    if (key && (asset || shell)) {
+      const copy = response.clone();
+      if (shell) copy.headers.set('Cache-Control', 'public, max-age=600');
+      context.waitUntil(cache.put(key, copy).catch(() => console.warn('静态文件暂未缓存')));
       headers.set('X-AcctHub-Cache', 'MISS');
-    } else headers.delete('X-AcctHub-Cache');
+    }
     return response;
   },
 };

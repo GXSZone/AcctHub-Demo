@@ -40,6 +40,10 @@ export async function verify(origin, revision, verifyIdle) {
   const login = async (role, key = seed) => (await call('/api/demo/login', { seed: key, role })).token;
   const { slug: initialSlug } = await call('/api/site');
   const beforeLogin = await call('/api/shops/' + initialSlug);
+  const directory = await call('/api/storefront?shop=other');
+  assert.equal(directory.slug, initialSlug);
+  assert.equal(directory.enabled, true);
+  assert.deepEqual(directory.offers, beforeLogin.offers);
   const initialItem = beforeLogin.offers.find((i) => i.title === 'Studio');
   assert.ok(initialItem);
   for (let n = 0; n < 2; n++) await call('/api/guest/view', { slug: initialSlug, sku: initialItem.sku });
@@ -392,6 +396,9 @@ export async function verify(origin, revision, verifyIdle) {
   await call('/api/branches/fees', ruleB, admin, 409);
   context = seed + ':b';
   assert.equal((await call('/api/site')).slug, childB.slug);
+  const scoped = await call('/api/storefront?shop=' + initialSlug);
+  assert.equal(scoped.slug, childB.slug);
+  assert.ok(!Object.hasOwn(scoped, 'tenant'));
   const listing = (await call('/api/shops/' + childB.slug)).offers.find((p) => p.sku === sku);
   assert.equal(listing.instant, true);
   assert.equal(listing.collector.id, slug.slice('demo-'.length));

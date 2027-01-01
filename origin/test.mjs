@@ -10,6 +10,7 @@ globalThis.caches = {
 };
 const tasks = [];
 let reads = 0;
+let personalized = true;
 let ready = { ready: true, revision: 'core', build: 'site' };
 const env = {
   ORIGIN_ALIAS: 'accthub-preview',
@@ -33,8 +34,12 @@ const env = {
       assert.equal(url.search, '');
       return new Response('content', {
         headers: {
-          'content-type': url.pathname.endsWith('.js') ? 'application/javascript' : 'text/html',
-          'set-cookie': 'ignored=1',
+          'content-type': url.pathname.endsWith('.js')
+            ? 'application/javascript'
+            : url.pathname.endsWith('.woff2') && !url.pathname.startsWith('/assets/bad-')
+              ? 'font/woff2'
+              : 'text/html',
+          ...(personalized && url.pathname === '/' ? { 'set-cookie': 'ignored=1' } : {}),
         },
       });
     },
@@ -60,6 +65,26 @@ assert.equal((await load('/assets/index-abcdef12.js?v=1')).headers.get('X-AcctHu
 assert.equal((await load('/assets/index-abcdef12.js?v=2')).headers.get('X-AcctHub-Cache'), 'HIT');
 assert.equal(saved.size, 1);
 assert.equal(reads, 9);
+for (const state of ['MISS', 'HIT']) {
+  const font = await load('/assets/inter-abcdef12.woff2');
+  assert.equal(font.headers.get('X-AcctHub-Cache'), state);
+  assert.match(font.headers.get('cache-control'), /immutable/);
+}
+for (const path of ['/assets/bad-abcdef12.woff2', '/assets/plain.woff2', '/assets/inter-ab.woff2'])
+  assert.equal((await load(path)).headers.get('cache-control'), 'no-store');
+personalized = false;
+for (const state of ['MISS', 'HIT']) {
+  const home = await load('/?shop=first');
+  assert.equal(home.headers.get('cache-control'), 'no-store');
+  assert.equal(home.headers.get('X-AcctHub-Cache'), state);
+  assert.doesNotMatch(home.headers.get('content-security-policy'), /googleapis|gstatic/);
+}
+assert.equal((await load('/?shop=other')).headers.get('X-AcctHub-Cache'), 'HIT');
+env.DEMO_BUILD = 'next';
+assert.equal((await load('/')).headers.get('X-AcctHub-Cache'), 'MISS');
+env.DEMO_BUILD = 'site';
+assert.equal((await load('/api/storefront?shop=other')).headers.get('cache-control'), 'no-store');
+assert.equal(saved.size, 4);
 assert.equal((await load('/readyz')).status, 200);
 ready.ready = false;
 assert.equal((await load('/readyz')).status, 503);
@@ -69,5 +94,5 @@ assert.equal((await load('/assets/missing-abcdef12.css')).headers.get('cache-con
 const offline = await load('/assets/unavailable-abcdef12.js');
 assert.equal(offline.status, 503);
 assert.equal(offline.headers.get('cache-control'), 'no-store');
-assert.equal(saved.size, 1);
+assert.equal(saved.size, 4);
 console.log('静态缓存、动态请求、来源版本与就绪检查通过');

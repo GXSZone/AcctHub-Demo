@@ -29,7 +29,7 @@ import { approve, configureLimit } from '../../packages/store/fulfillment.ts';
 import { preparePayment } from '../../packages/store/tenders.ts';
 import { receiptActor } from '../../packages/identity/receipt.ts';
 import { startGuest, recoverGuest, mailboxGuest, trialCoupons } from './guest.ts';
-import { products } from './products.ts';
+import { products, welcome } from './products.ts';
 
 type Env = {
   pool: ReturnType<typeof database>;
@@ -142,7 +142,7 @@ async function openShop(
      on conflict(scope) do update set attempts=auth_limits.attempts+1 where auth_limits.attempts<300 returning attempts`);
         if (!quota.length) return reply({ code: 'RATE_LIMITED' }, 429);
         await tx.execute(
-          sql`insert into tenants(tenant,slug,brand,announcement) values (${tenant},${`demo-${tenant}`},'AcctHub','演示商城 · 仅供体验，请勿提交真实资料或资金。每日 UTC 00:00 重置。')`
+          sql`insert into tenants(tenant,slug,brand,announcement) values (${tenant},${`demo-${tenant}`},'AcctHub',${welcome})`
         );
         const accounts = await tx.execute<{
           buyer: string;
@@ -475,12 +475,21 @@ export default {
     const slug = parent ? (branch ? 'sub-' + branch + '-' : 'demo-') + parent : undefined;
     if (request.method === 'GET' && pathname === '/api/site')
       return slug ? reply({ slug }) : reply({ code: 'INVALID' }, 400);
+    const storefront = request.method === 'GET' && pathname === '/api/storefront';
     const publicShop =
       request.method === 'GET' &&
-      (pathname.startsWith('/api/shops/') ||
+      (storefront ||
+        pathname.startsWith('/api/shops/') ||
         pathname === '/api/guest/policy' ||
         pathname === '/api/guest/form');
-    if (publicShop) {
+    if (storefront) {
+      // 场景和当前分店只从本次体验上下文推导，浏览器的店铺参数没有切换权限。
+      if (!slug) return reply({ code: 'INVALID' }, 400);
+      const url = new URL(request.url);
+      url.search = '';
+      url.searchParams.set('shop', slug);
+      request = new Request(url, request);
+    } else if (publicShop) {
       const requested = pathname.startsWith('/api/shops/')
         ? pathname.split('/')[3]
         : new URL(request.url).searchParams.get('slug');
@@ -555,11 +564,12 @@ export default {
       if (publicShop) {
         const response = await dispatch(root, request);
         if (response.status !== 404 || branch) return response;
-        if (pathname === '/api/shops/' + slug)
+        if (storefront || pathname === '/api/shops/' + slug)
           return reply({
+            ...(storefront ? { slug, enabled: true, overrides: {}, methods: [] } : {}),
             offers: products,
             brand: 'AcctHub',
-            announcement: '演示商城 · 仅供体验，请勿提交真实资料或资金。每日 UTC 00:00 重置。',
+            announcement: welcome,
             paused: false,
           });
         if (pathname === '/api/guest/policy' && new URL(request.url).searchParams.get('slug') === slug)

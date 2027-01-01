@@ -117,7 +117,7 @@ try {
       ).json();
     const quota = 'demo:' + new Date().toISOString().slice(0, 10);
     await scoped`insert into auth_limits(scope,attempts,expires_at) values(${quota},300,now()+interval '1 day')`;
-    assert.equal((await status()).accepting, false);
+    assert.deepEqual(await status(), { accepting: false });
     const denied = await fetch(api + '/api/demo/login', {
       method: 'POST',
       headers: {
@@ -131,7 +131,7 @@ try {
     });
     assert.equal(denied.status, 429);
     await scoped`delete from auth_limits where scope=${quota}`;
-    assert.equal((await status()).accepting, true);
+    assert.deepEqual(await status(), { accepting: true });
     console.log('独立 API 存活、迁移不符、隔离、容量与恢复验证通过');
   } finally {
     await scoped.end();

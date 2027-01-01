@@ -67,7 +67,10 @@ try {
           signal: AbortSignal.timeout(8000),
         });
         if (url.pathname === '/readyz') {
-          const data = await upstream.clone().json().catch(() => ({}));
+          const data = await upstream
+            .clone()
+            .json()
+            .catch(() => ({}));
           const state = [upstream.status, data.reason, data.ready].join(' ');
           if (state !== readiness) {
             readiness = state;
@@ -110,7 +113,24 @@ try {
   const home = await request('/');
   assert.equal(home.status, 200);
   assert.equal(home.headers.get('cache-control'), 'no-store');
-  const js = (await home.text()).match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
+  const html = await home.text();
+  assert.equal(home.headers.get('x-accthub-cache'), 'MISS');
+  const repeated = await request('/?shop=next');
+  assert.equal(repeated.headers.get('x-accthub-cache'), 'HIT');
+  assert.equal(repeated.headers.get('cache-control'), 'no-store');
+  assert.equal(await repeated.text(), html);
+  const css = html.match(/href="(\/assets\/[\w.-]+\.css)"/)?.[1];
+  assert.ok(css);
+  const font = (await (await request(css)).text()).match(/\/assets\/notosanssc-home-[\w-]+\.woff2/)?.[0];
+  assert.ok(font);
+  for (const state of ['MISS', 'HIT']) {
+    const response = await request(font);
+    assert.equal(response.headers.get('x-accthub-cache'), state);
+    assert.match(response.headers.get('content-type') ?? '', /^font\/woff2/);
+    assert.match(response.headers.get('cache-control') ?? '', /immutable/);
+    assert.equal(Buffer.from(await response.arrayBuffer()).toString('ascii', 0, 4), 'wOF2');
+  }
+  const js = html.match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
   assert.ok(js);
   for (const state of ['MISS', 'HIT']) {
     const res = await request(js);

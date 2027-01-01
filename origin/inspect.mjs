@@ -28,7 +28,18 @@ async function get(path, cache) {
     const original = readFileSync(candidate + '/public' + (path === '/' ? '/index.html' : path));
     assert.equal(hash(body), hash(original), '线上资源与候选不符 ' + path);
   }
-  const text = body.toString('utf8');
+  if (path.endsWith('.woff2')) {
+    assert.match(r.headers.get('content-type') ?? '', /^font\/woff2/i);
+    assert.equal(body.toString('ascii', 0, 4), 'wOF2');
+  }
+  if (path === '/') {
+    const csp = r.headers.get('content-security-policy') ?? '';
+    assert.match(csp, /font-src 'self';/);
+    assert.doesNotMatch(csp, /googleapis|gstatic/);
+    const theme = body.toString('utf8').match(/<script>([\s\S]*?)<\/script>/)?.[1];
+    assert.ok(theme && csp.includes("'sha256-" + createHash('sha256').update(theme).digest('base64') + "'"));
+  }
+  const text = path.endsWith('.woff2') ? '' : body.toString('utf8');
   console.log(
     target,
     path,
@@ -46,17 +57,35 @@ async function ready() {
   assert.equal(status.build, build);
 }
 await ready();
-const { text } = await get('/', /no-store/);
+async function cached(path, policy) {
+  let result;
+  for (let n = 0; n < 4; n++) {
+    result = await get(path, policy);
+    if (result.hit) return result.text;
+  }
+  throw new Error('未观察到边缘缓存命中 ' + path);
+}
+const text = await cached('/', /no-store/);
+assert.doesNotMatch(text, /googleapis|gstatic|theme-preload\.js/);
 const assets = new Set(
   [...text.matchAll(/(?:src|href)="(\/assets\/[\w.-]+\.(?:js|css))"/g)].map((entry) => entry[1])
 );
 assert.ok([...assets].some((path) => path.endsWith('.js')));
 assert.ok([...assets].some((path) => path.endsWith('.css')));
+const fonts = new Set();
 for (const asset of assets) {
-  let cached = false;
-  for (let n = 0; n < 4 && !cached; n++) cached = (await get(asset, /immutable/)).hit;
-  assert.ok(cached, '未观察到边缘缓存命中 ' + asset);
+  const body = await cached(asset, /immutable/);
+  if (asset.endsWith('.css')) {
+    assert.doesNotMatch(body, /fonts\.(googleapis|gstatic)\.com/);
+    for (const [font] of body.matchAll(
+      /\/assets\/(?:(?:inter|newsreader|jetbrainsmono)-latin|noto(?:sans|serif)sc-home)-[\w-]{8,}\.woff2/g
+    ))
+      fonts.add(font);
+  }
 }
+assert.equal(fonts.size, 5, '缺少首屏字体');
+for (const font of fonts) await cached(font, /immutable/);
+assert.match((await get('/fonts-OFL.txt', /no-store/)).text, /SIL OPEN FONT LICENSE/);
 await verify(origin, source);
 await classicBrowser(origin);
 await ready();
