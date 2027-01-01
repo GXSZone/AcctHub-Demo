@@ -9,14 +9,6 @@ on:
         type: choice
         default: none
         options: [none, preview, public]
-      inspect_build:
-        description: 仅验收指定部署提交，必须与当前运行源码完全相同
-        type: string
-        default: ''
-      publish:
-        description: 验证通过后部署预览站和公开体验站
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -29,29 +21,28 @@ jobs:
   verify:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 55
     env:
       WRANGLER_SEND_METRICS: "false"
       GOMAXPROCS: "2"
       RAYON_NUM_THREADS: "2"
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
       - name: 核对公开源码与 CI
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           repo=GXSZone/AcctHub
-          sha=$(gh api "repos/$repo/commits/main" --jq .sha)
+          sha=$(tr -d '\r\n' < source-revision)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
           passed=$(gh run list --repo "$repo" --workflow ci.yml --branch main --event push --commit "$sha" --status success --json headSha --jq '.[0].headSha')
           if [[ "$passed" != "$sha" ]]; then
             echo "源码尚未通过 CI"; exit 1
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        if: steps.source.outputs.sha != ''
-        with:
-          fetch-depth: 2
-          persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         if: steps.source.outputs.sha != ''
         with:
@@ -69,50 +60,18 @@ jobs:
       - name: 装配并串行验证
         if: steps.source.outputs.sha != ''
         env:
-          INSPECT_BUILD: ${{ inputs.inspect_build }}
           INSPECT: ${{ inputs.inspect || 'none' }}
           SOURCE_SHA: ${{ steps.source.outputs.sha }}
         run: |
           pnpm install --frozen-lockfile --ignore-scripts
           node prepare.mjs .source
           pnpm --dir .build install --frozen-lockfile --ignore-scripts
-          pnpm --dir .build exec playwright install --with-deps chromium
           if [ "$INSPECT" = none ]; then
+            pnpm --dir .build exec playwright install --with-deps chromium firefox webkit
             pnpm run build
             pnpm test
+            node origin/container-test.mjs
           else
-            if [ -n "$INSPECT_BUILD" ]; then
-              [[ "$INSPECT_BUILD" =~ ^[0-9a-f]{40}$ ]]
-              git merge-base --is-ancestor "$INSPECT_BUILD" HEAD
-              git diff --exit-code "$INSPECT_BUILD" HEAD -- . ':(exclude).github/workflows/deploy.yml' ':(exclude)overlay/scripts/worker/classic-browser.mjs'
-            fi
-            cd .build
-            node --input-type=module <<'JS'
-            import assert from 'node:assert/strict';
-            import { verify } from './scripts/worker/verify.mjs';
-            import { classicBrowser } from './scripts/worker/classic-browser.mjs';
-            const target = {preview: 'accthub-demo-rc', public: 'accthub-demo'}[process.env.INSPECT];
-            assert.ok(target);
-            const origin = 'https://' + target + '.gxszone.workers.dev';
-            async function ready() {
-              const r = await fetch(origin + '/readyz', {signal: AbortSignal.timeout(24000)});
-              assert.ok(r.ok);
-              const result = await r.json();
-              assert.ok(result.configured && result.pooled);
-              assert.equal(result.build, process.env.INSPECT_BUILD || process.env.GITHUB_SHA);
-              assert.equal(result.revision, process.env.SOURCE_SHA);
-            }
-            await ready();
-            await verify(origin, process.env.SOURCE_SHA);
-            await classicBrowser(origin);
-            await ready();
-          JS
+            pnpm --dir .build exec playwright install --with-deps chromium
+            pnpm run inspect "$INSPECT"
           fi
-      - name: 先验收预览站，再部署公开站
-        if: github.event_name == 'workflow_dispatch' && inputs.publish && inputs.inspect == 'none' && steps.source.outputs.sha != ''
-        env:
-          DEMO_API: ${{ vars.DEMO_API }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          GH_TOKEN: ${{ github.token }}
-        run: pnpm run publish

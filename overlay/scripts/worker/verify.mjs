@@ -1,7 +1,8 @@
+import { setTimeout as wait } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { verifyMarket } from './verify-market.mjs';
-export async function verify(origin, revision) {
+export async function verify(origin, revision, verifyIdle) {
   const seed = randomBytes(32).toString('hex');
   let context = seed;
   const visit = randomUUID();
@@ -23,10 +24,25 @@ export async function verify(origin, revision) {
     assert.equal(response.status, status, `${path} 返回 ${response.status} ${result?.code ?? ''}`);
     return result;
   };
+  async function awaitReturn(path, token) {
+    for (let n = 0; n < 17; n++) {
+      const result = await call(path, null, token);
+      assert.equal(result.length, 1);
+      if (result[0].status === 'returned') return result;
+      assert.ok(['waiting', 'processing'].includes(result[0].status));
+      await wait(500);
+    }
+    throw new Error('原路退款任务未完成');
+  }
   assert.equal((await call('/readyz')).revision, revision);
   await call('/api/auth/login', {}, null, 403);
   await call('/api/demo/login', { seed, role: 'owner' }, null, 400);
   const login = async (role, key = seed) => (await call('/api/demo/login', { seed: key, role })).token;
+  const { slug: initialSlug } = await call('/api/site');
+  const beforeLogin = await call('/api/shops/' + initialSlug);
+  const initialItem = beforeLogin.offers.find((i) => i.title === 'Studio');
+  assert.ok(initialItem);
+  for (let n = 0; n < 2; n++) await call('/api/guest/view', { slug: initialSlug, sku: initialItem.sku });
   const member = await login('member');
   const { slug, role } = await call('/api/auth/me', null, member);
   assert.equal(role, 'member');
@@ -34,8 +50,12 @@ export async function verify(origin, revision) {
   assert.equal(state.balance, '5000');
   assert.equal(state.offers.length, 14);
   const { sku, price } = state.offers.find((item) => item.title === 'Studio');
-  await call('/api/guest/view', { slug, sku });
-  await call('/api/guest/view', { slug, sku });
+  const anonymous = await login('admin');
+  const initialAnalysis = await call('/api/manage/desk/analysis?sku=' + sku, null, anonymous);
+  assert.equal(initialAnalysis.total.views, 2);
+  assert.deepEqual(initialAnalysis.journey, [
+    { source: 'campaign', visitors: 1, inferred: 0, started: 0, paid: 0, claimed: 0, refunded: 0 },
+  ]);
   const cmd = { sku, expectedCents: price, requestId: randomUUID() };
   const { id } = await call('/api/orders', cmd, member);
   assert.equal((await call('/api/orders', cmd, member)).id, id);
@@ -67,7 +87,9 @@ export async function verify(origin, revision) {
   assert.equal((await call('/api/store', null, member)).balance, '12710');
   const admin = await login('admin');
   const { journey } = await call('/api/manage/desk/analysis?sku=' + sku, null, admin);
-  assert.deepEqual(journey, [{ source: 'campaign', visitors: 1, started: 1, paid: 1, claimed: 1, refunded: 1 }]);
+  assert.deepEqual(journey, [
+    { source: 'campaign', visitors: 1, inferred: 0, started: 1, paid: 1, claimed: 1, refunded: 1 },
+  ]);
   await call('/api/manage/sales', null, member, 403);
   const filter = `/api/manage/sales?q=${next.id}&provider=balance&state=claimed`;
   const sales = await call(filter, null, admin);
@@ -162,18 +184,26 @@ export async function verify(origin, revision) {
   await call(`/api/orders/${id}`, null, isolated, 404);
   assert.equal((await call(`/api/orders/request/${cmd.requestId}`, null, isolated)).order, null);
   // 隔离会员整组收款，只模拟渠道回执，逐件检查真实订单状态。
-  const items = state.offers.filter((p) => /^(Notion Plus|YouTube Premium)/.test(p.title))
+  const items = state.offers
+    .filter((p) => /^(Notion Plus|YouTube Premium)/.test(p.title))
     .map(({ sku, price }) => ({ sku, expectedCents: price, instant: true, requestId: randomUUID() }));
   assert.equal(items.length, 2);
   const cartGroup = await call('/api/checkout/cart', { items }, isolated);
   assert.equal(cartGroup.expectedCents, '4580');
-  const attempt = await call(`/api/checkout/${cartGroup.requestId}/payments`, { provider: 'alipay', cents: '4580' }, isolated);
+  const attempt = await call(
+    `/api/checkout/${cartGroup.requestId}/payments`,
+    { provider: 'alipay', cents: '4580' },
+    isolated
+  );
   for (let n = 0; n < 2; n++) await call(`/api/demo/pay/${attempt.requestId}`, {}, isolated);
+  const orderIds = [];
   for (const item of items) {
     const { order } = await call(`/api/orders/request/${item.requestId}`, null, isolated);
     assert.equal(order.state, 'claimed');
     assert.equal(order.external.cents, item.expectedCents);
+    orderIds.push(order.id);
   }
+  if (verifyIdle) await verifyIdle(orderIds);
   assert.equal((await call('/api/store', null, isolated)).balance, '5000');
   console.log('合并支付、重复回执、逐件交付和余额核对通过');
   const held = await call('/api/checkout', { ...cmd, requestId: randomUUID() }, member);
@@ -201,7 +231,7 @@ export async function verify(origin, revision) {
   for (let n = 0; n < 2; n++) await call(`/api/demo/pay/${delayed.requestId}`, {}, member);
   const unapplied = await call(`/api/checkout/intents/${delayed.requestId}`, null, member);
   assert.equal(unapplied.state, 'unallocated');
-  const refunds = await call(`/api/refunds?checkout=${late.requestId}`, null, member);
+  const refunds = await awaitReturn(`/api/refunds?checkout=${late.requestId}`, member);
   assert.equal(refunds.length, 1);
   assert.equal(refunds[0].status, 'returned');
   assert.equal(refunds[0].cents, price);
@@ -238,10 +268,10 @@ export async function verify(origin, revision) {
   context = seed;
   await call('/api/manage/guest-policy', { enabled: true, allowBranches: true, version: 1 }, admin);
   assert.equal((await call('/api/guest/policy?slug=' + slug)).enabled, true);
-  const quote = await call('/api/guest/quote', { slug, sku, coupon: 'BETA2' });
+  const quote = await call('/api/guest/quote', { slug, sku, coupons: ['BETA1', 'BETA2'] });
   assert.equal(quote.price, '1190');
   assert.equal(quote.pricing.discount, '100');
-  await call('/api/guest/quote', { slug, sku, coupon: 'NOPE' }, null, 409);
+  await call('/api/guest/quote', { slug, sku, coupons: ['NOPE'] }, null, 409);
   const { token: guest } = await call('/api/guest/start', visitor);
   const purchase = { ...cmd, coupon: 'BETA2', expectedCents: quote.price, requestId: randomUUID() };
   await call('/api/demo/cashier', null, guest, 403);
@@ -326,7 +356,7 @@ export async function verify(origin, revision) {
   const another = await complete(cmd, other);
   await call(`/api/orders/${another.id}/refund`, {}, other);
   assert.equal((await call('/api/guest/receipt', null, other)).orders[0].state, 'refunded');
-  const history = await call('/api/refunds', null, other);
+  const history = await awaitReturn('/api/refunds', other);
   assert.equal(history.length, 1);
   assert.equal(history[0].orderId, another.id);
   assert.equal(history[0].status, 'returned');
@@ -455,9 +485,16 @@ export async function verify(origin, revision) {
   context = seed;
   console.log('分店代收、两次半额原路退款、服务费尾差、权限和幂等核对通过');
   const standbySku = await verifyMarket(call, { admin, agent, agentB, childB, member, isolated });
-  const standbyRule = { branch: storeB.branch, sku: standbySku, merchant: storeB.branch, standby: true, revision: 0 };
+  const standbyRule = {
+    branch: storeB.branch,
+    sku: standbySku,
+    merchant: storeB.branch,
+    standby: true,
+    revision: 0,
+  };
   await call(collection, standbyRule, admin);
-  const shopOffer = async () => (await call('/api/shops/' + childB.slug)).offers.find((p) => p.sku === standbySku);
+  const shopOffer = async () =>
+    (await call('/api/shops/' + childB.slug)).offers.find((p) => p.sku === standbySku);
   context = seed + ':b';
   assert.equal((await shopOffer()).collector, null);
   await call('/api/branches/fees', { ...ruleB, sku: standbySku, bps: 0, fixed: '3000' }, admin);
@@ -465,34 +502,79 @@ export async function verify(origin, revision) {
   assert.equal(limited.collector.standby, true);
   const available = async () => (await call('/api/branches/funds', null, agentB)).available;
   const prior = await available();
-  const visitorB = await call('/api/guest/start', { ...visitor, slug: childB.slug, secret: randomUUID(), sku: standbySku });
-  const standbyPurchase = { sku: standbySku, instant: true, expectedCents: limited.price, requestId: randomUUID(), collector: limited.collector.id };
+  const visitorB = await call('/api/guest/start', {
+    ...visitor,
+    slug: childB.slug,
+    secret: randomUUID(),
+    sku: standbySku,
+  });
+  const standbyPurchase = {
+    sku: standbySku,
+    instant: true,
+    expectedCents: limited.price,
+    requestId: randomUUID(),
+    collector: limited.collector.id,
+  };
   await call('/api/checkout', standbyPurchase, visitorB.token, 409);
   const settled = await complete({ ...standbyPurchase, acceptStandby: true }, visitorB.token);
   assert.equal(settled.state, 'claimed');
   assert.equal(await available(), prior);
   const books = '/api/partnerships';
   const transfer = books + '/settle';
-  const due = (await call(books, null, admin)).dues.find(r => r.creditor === storeB.branch && r.outgoing);
+  const due = (await call(books, null, admin)).dues.find((r) => r.creditor === storeB.branch && r.outgoing);
   assert.ok(due && !due.blocked);
-  const record = { action: 'record', debtor: due.debtor, creditor: due.creditor, cents: due.cents, reference: randomUUID() };
+  const record = {
+    action: 'record',
+    debtor: due.debtor,
+    creditor: due.creditor,
+    cents: due.cents,
+    reference: randomUUID(),
+  };
   for (let i = 0; i < 2; i++) await call(transfer, record, admin);
-  const incoming = (await call(books, null, owner)).transfers.find(r => r.reference === record.reference);
+  const incoming = (await call(books, null, owner)).transfers.find((r) => r.reference === record.reference);
   const confirmRecord = { action: 'confirm', id: incoming.id };
   await call(transfer, confirmRecord, admin, 403);
   for (let i = 0; i < 2; i++) await call(transfer, confirmRecord, owner);
-  assert.equal((await call(books, null, admin)).dues.some(r => r.creditor === storeB.branch), false);
+  assert.equal(
+    (await call(books, null, admin)).dues.some((r) => r.creditor === storeB.branch),
+    false
+  );
   const path = '/api/orders/' + settled.id + '/partial-refunds';
   for (const expectedRefunded of ['0', '1950']) {
     await call(path, { ...half, requestId: randomUUID(), expectedRefunded, cents: '1950' }, owner);
     assert.equal(await available(), prior);
   }
   assert.equal((await call(path, null, owner)).refunded, '3900');
-  const netReturn = (await call(books, null, owner)).dues.find(r => r.creditor === storeB.branch && r.outgoing);
+  const netReturn = (await call(books, null, owner)).dues.find(
+    (r) => r.creditor === storeB.branch && r.outgoing
+  );
   assert.equal(netReturn.cents, '900');
   console.log('结算双方确认、重复通知和结算后退款差额通过');
   context = seed;
   console.log('余额不足切换收款主体、买家确认、代收抵扣及分次退清通过');
+  const reversePath = '/api/finance/reversals';
+  const reversal = { id: next.id, reason: '复核已领取授权' };
+  const beforeReversal = BigInt((await call('/api/finance/overview', null, member)).wallet);
+  await call(reversePath, reversal, member, 403);
+  const readReversal = async () => (await call(reversePath + '?id=' + next.id, null, admin))[0];
+  const firstReversal = await readReversal();
+  assert.equal(firstReversal.blocked, 'renewal');
+  assert.equal(firstReversal.renewals.length, 1);
+  assert.ok(renewed.some((row) => row.id === firstReversal.renewals[0]));
+  await call(reversePath, reversal, admin, 409);
+  assert.equal(BigInt((await call('/api/finance/overview', null, member)).wallet), beforeReversal);
+  const renewalReversal = { id: firstReversal.renewals[0], reason: '先退续费' };
+  await call(reversePath, renewalReversal, admin);
+  await call(reversePath, renewalReversal, admin);
+  assert.equal((await readReversal()).blocked, null);
+  await call(reversePath, reversal, admin);
+  await call(reversePath, reversal, admin);
+  assert.equal((await readReversal()).blocked, 'reversed');
+  assert.equal(
+    BigInt((await call('/api/finance/overview', null, member)).wallet),
+    beforeReversal + 2n * BigInt(price)
+  );
+  console.log('已领取订单例外退款、权限和重复提交核对通过');
   await call('/api/auth/logout', {}, member);
   await call('/api/auth/me', null, member, 401);
   console.log('演示登录、五种身份、跨店隔离、模拟购买、重复请求、退款、领取与退出通过');

@@ -1,4 +1,4 @@
-name: accthub-demo
+name: accthub-experience
 services:
   demo-db:
     image: postgres:16-alpine
@@ -16,7 +16,8 @@ services:
       timeout: 2s
       retries: 20
     networks: [storage]
-  migrate:
+  rotation:
+    restart: unless-stopped
     image: node:24.19.0-bookworm-slim
     user: node
     mem_limit: 160m
@@ -30,7 +31,12 @@ services:
     volumes:
       - ./scripts:/app/scripts:ro
       - ./packages:/app/packages:ro
-    command: ["node", "/app/scripts/migrate.mjs"]
+    command: ["node", "--max-old-space-size=80", "/app/scripts/daily.mjs", "--watch"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "const fs=require('node:fs'),f='/tmp/day-ready';process.exit(fs.readFileSync(f,'utf8')===new Date().toISOString().slice(0,10) && Date.now()-fs.statSync(f).mtimeMs<150000 ? 0 : 1)"]
+      interval: 10s
+      timeout: 4s
+      retries: 9
     networks: [storage]
   api:
     image: node:24.19.0-bookworm-slim
@@ -39,8 +45,8 @@ services:
     cpus: 0.8
     restart: unless-stopped
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      rotation:
+        condition: service_healthy
     environment:
       PORT: 3000
       DEMO_DATABASE_URL: postgres://accthub_runtime:${DB_RUNTIME:?}@demo-db/accthub_demo
@@ -48,24 +54,36 @@ services:
     volumes:
       - ./api.mjs:/app/api.mjs:ro
     command: ["node", "--max-old-space-size=224", "/app/api.mjs"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 45s
+      start_period: 25s
+      start_interval: 4s
+      timeout: 8s
+      retries: 3
     networks: [storage, app]
-  web:
+  storefront:
     image: nginxinc/nginx-unprivileged:1.27.4-alpine3.21-slim
     restart: unless-stopped
-    depends_on: [api]
+    depends_on:
+      api:
+        condition: service_healthy
     cpus: 0.3
     mem_limit: 64m
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
       - ./public:/srv:ro
-    networks: [app, ingress]
+    networks:
+      app: {}
+      ingress:
+        aliases: ["${ORIGIN_ALIAS:-accthub-shop}"]
   tunnel:
     profiles: [online]
     image: cloudflare/cloudflared:${TUNNEL_TAG:-latest}
     restart: unless-stopped
     cpus: 0.4
     mem_limit: 128m
-    depends_on: [web]
+    depends_on: [storefront]
     command: tunnel --no-autoupdate run --token-file /run/secrets/connector
     secrets: [connector]
     networks: [ingress]
@@ -79,4 +97,6 @@ networks:
     internal: true
   app:
     internal: true
-  ingress: {}
+  ingress:
+    name: ${ORIGIN_NETWORK:-accthub-ingress}
+    external: true

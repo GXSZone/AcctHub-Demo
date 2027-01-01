@@ -48,7 +48,10 @@ export async function verifyMarket(call, { admin, agent, agentB, childB, member,
     const patch = { ...offer, type: 'product', cover };
     await call(site, { ...patch, cover: 'data:image/webp;base64,AAAA' }, admin, 400, 'PATCH');
     await call(site, patch, admin, 200, 'PATCH');
-    for (const response of [await call('/api/shops/' + before.slug), await call('/api/store', null, member)]) {
+    for (const response of [
+      await call('/api/shops/' + before.slug),
+      await call('/api/store', null, member),
+    ]) {
       assert.equal(response.offers.find((o) => o.sku === offer.sku)?.cover, cover);
     }
     const { sku, version } = (await call(site, null, admin)).offers.find((o) => o.sku === offer.sku);
@@ -77,6 +80,9 @@ export async function verifyMarket(call, { admin, agent, agentB, childB, member,
     featured: false,
     published: true,
     warranty: 7,
+    subtitle: '会员版',
+    summary: '每份一席',
+    riskNotice: '演示不含真实授权',
     description: '演示专用数字授权',
     category: '',
     tags: ['独立授权'],

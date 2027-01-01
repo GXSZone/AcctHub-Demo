@@ -1,9 +1,25 @@
-# 自有主机候选站
+# 自有主机部署与回滚
 
-仅供演示仓使用。现站迁移前保留现有部署和数据库，先验收预览站。不要对已有项目使用本目录的 Compose 文件。
+[维护入口](../README.md) · [本地验证](../docs/demo.md)
 
-1. 完成标准装配、构建和测试，运行 `node origin/test.mjs` 和 `node origin/prepare.mjs`。仅将生成的 compose.yaml、nginx.conf、api.mjs、public、scripts、packages 放到独立版本目录。不要复制本机环境文件。使用独立 Compose 项目名并确认无重名容器、网络或卷。
-2. 在目标机独立生成 DB_ADMIN、DB_RUNTIME、EDGE_KEY 三个 32 字节随机十六进制值。管理口令仅供数据库和一次性迁移使用。入口密钥通过 Cloudflare 加密变量 DEMO_EDGE_KEY 配置，预览与公开切换前分别核实。不要在日志、提交或资源包中保存凭据。
-3. 新建独立 Tunnel，将令牌作为只读文件 connector 挂载，仅允许连接器运行用户读取。固定 TUNNEL_TAG 为已验证版本。VPC HTTP 服务经该隧道仅指向 web:8080。不要发布数据库、API 或管理面板端口。使用 `docker compose --profile online up -d`。首次启动前确认可用内存、磁盘和 Docker 资源限制。
-4. 设置 DEMO_VPC_SERVICE，运行 `node origin/config.mjs` 生成预览 Worker 配置 .build/origin-worker.json。Worker 不上传前端资源，仅缓存成功返回的带摘要 JS 和 CSS。验证 /readyz、目录、静态缓存命中、角色、交易和退款。核对旧站与预览站同客户端多轮测速，包含失败率。
-5. 本地空库测试不转移现站记录。正式切换前单独核对演示业务日、在途订单和数据库快照，保留回滚版本及对应入口密钥。未验收不得切换。切换后复测并保留旧站，避免未核实就停止服务。
+## 准备候选
+
+1. 主仓库和演示仓库分别通过 CI，按本地验证说明完成构建与串行测试。记录主仓提交、演示提交和 `SHA256SUMS` 的 SHA-256。预览和公开站复用同一个 `.build/candidate`。
+2. 仅传输候选目录的清单和文件。在主机新建空版本目录，执行 `sha256sum -c SHA256SUMS`，并与本地记录的清单摘要比较。确认 `revision.json` 的 `local` 为 false。不要带入源码目录、凭据、其他项目的 Compose 环境文件或旧静态资源。
+3. 为该版本指定独立的 Compose 项目名、数据库卷和入口别名。核对剩余内存、磁盘、容器、网络、旧版回滚路径及当天的临时体验状态。避免在现役目录执行更新。
+4. 在主机的受限环境文件中配置 `DB_ADMIN`、`DB_RUNTIME`、`EDGE_KEY`，均为 32 字节随机十六进制值。数据库管理口令只授予数据库和专用轮换容器。Worker 的 `DEMO_EDGE_KEY` 必须与回源一致。日志和命令历史不得显示密钥。
+5. `ORIGIN_NETWORK` 使用已核准的入口网络。已有 Tunnel 时，沿用其连接器，不启动第二份。首次创建时才将连接令牌作为只读文件 `connector` 提供，使用已核验的 `TUNNEL_TAG` 和 `online` 配置。为新候选建立独立 VPC HTTP 服务，指向 `ORIGIN_ALIAS` 的 8080 端口，主机不发布数据库和 API 端口。
+
+## 切换与回滚
+
+在新版本目录执行 `docker compose -p <独立项目名> up -d --wait`，核对四个服务状态。数据库只向应用和轮换容器可见。Nginx 在独立应用网络访问 API。在维护机配置相同的 `ORIGIN_ALIAS` 和该版本的 `DEMO_VPC_SERVICE`，记录现役 Worker 版本及对应私有服务，保留原容器和连接器。执行以下命令。
+
+```powershell
+pnpm run deploy:origin
+```
+
+脚本依次核对两个提交、入口文件和候选清单，发布预览并执行 `inspect preview`。任何一步失败都会停止，预览通过后才用同一配置切换公开入口并执行 `inspect public`。已有站点可用 `pnpm run inspect preview` 或 `pnpm run inspect public` 单独复验，不触发发布。
+
+`/livez` 仅在 API 容器内检查存活。公开 `/readyz` 校验运行账号、当日数据库、读写状态、关键表行级隔离、迁移清单摘要、后台任务和两个提交。回源配置或版本不符时返回 503。在本机构建目录复验时逐一对照入口 HTML、直接引用的脚本与样式的字节摘要，并通过 `X-AcctHub-Cache` 核实缓存命中。远程仅检查模式未持有本机候选，核实版本和缓存，不声明字节比对结果。验收时还要检查首页商品、收银、查单、退款和代理链路，不能只看健康接口。
+
+若公开验收失败，立即把 Worker 切回保留的旧版本及其 VPC 绑定，核对旧站服务状态和商品目录，保留候选日志。回滚不合并两个版本的临时订单。确认新版稳定后才能下线旧版业务容器。现役入口依赖的隧道和网络必须保留。不要执行全局清理命令。

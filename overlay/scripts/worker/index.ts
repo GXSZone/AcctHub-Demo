@@ -1,11 +1,12 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { channelReturn, checkChannel } from '../../packages/returns/channels.ts';
+import { saveRefundPolicy } from '../../packages/finance/refund-routing.ts';
+import { importViews, stageView } from './views.ts';
+import { openReceipt, payReceipt, sandboxChannel } from './payments.ts';
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { z } from 'zod';
-import { runListings } from '../../packages/sites/batch.ts';
 import { createApp } from '../../apps/api/app.ts';
 import { configure as configureAssets } from '../../packages/assets/index.ts';
 import { createBundle } from '../../packages/bundles/index.ts';
@@ -17,25 +18,22 @@ import {
 } from '../../packages/database/scope.ts';
 import { createGroup } from '../../packages/group/index.ts';
 import { issueSession, type SignedIn, session } from '../../packages/identity/index.ts';
-import { processNext } from '../../packages/jobs/timeline.ts';
 import { post } from '../../packages/ledger/index.ts';
 import { configure } from '../../packages/pricing/index.ts';
 import { Conflict } from '../../packages/store/index.ts';
 import { decideListing } from '../../packages/store/listings.ts';
 import { invitation } from '../../packages/store/partnerships.ts';
-import { applyDuePrices } from '../../packages/store/supply-price.ts';
 import { openCheckout } from '../../packages/store/checkout.ts';
 import { authorizeSupply } from '../../packages/store/consignment.ts';
 import { approve, configureLimit } from '../../packages/store/fulfillment.ts';
-import { preparePayment, receive } from '../../packages/store/tenders.ts';
+import { preparePayment } from '../../packages/store/tenders.ts';
 import { receiptActor } from '../../packages/identity/receipt.ts';
 import { startGuest, recoverGuest, mailboxGuest, trialCoupons } from './guest.ts';
 import { products } from './products.ts';
 
 type Env = {
   pool: ReturnType<typeof database>;
-  DEMO_REVISION?: string;
-  DEMO_BUILD?: string;
+  day: string;
 };
 const login = z.strictObject({
   seed: z.string().regex(/^[a-f0-9]{64}$/),
@@ -54,7 +52,10 @@ export function actorFor(seed: string, day: string) {
 const options = {
   max: 4,
   idle_timeout: 30,
-  connect_timeout: 8,
+  connect_timeout: 3,
+  // 同主机数据库重启后，连接池的下一次尝试不应晚于目录重读与任务探测。
+  backoff: (attempts: number) => Math.min(1, 0.1 * 2 ** Math.min(attempts, 4)),
+  connection: { statement_timeout: 12000, idle_in_transaction_session_timeout: 15000 },
   // 项目只使用驱动内置类型，避免每次请求重新扫描 pg_type。
   fetch_types: false,
   onnotice: () => undefined,
@@ -66,13 +67,13 @@ export function database(raw: string) {
     !['postgres:', 'postgresql:'].includes(url.protocol) ||
     url.username !== 'accthub_runtime' ||
     !url.password ||
-    url.pathname !== '/accthub_demo' ||
-    (!local && !url.hostname.endsWith('.neon.tech')) ||
+    !/^\/accthub_demo_\d{8}$/.test(url.pathname) ||
+    !local ||
     url.search ||
     url.hash
   )
     throw new Error('需要独立的演示库运行账号');
-  return postgres(raw, { ...options, ssl: !local });
+  return postgres(raw, { ...options, ssl: false });
 }
 
 const branchId = (parent: string, store: 'a' | 'b') => actorFor('branch:' + store, parent);
@@ -131,7 +132,7 @@ async function openShop(
     tenantDatabase(root).transaction(async (tx) => {
       // 同一随机种子按日独立建店。禁止使用正式库、管理账号或关闭行级隔离的环境。
       const [gate] = await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${tenant},0))
-   where current_database()='accthub_demo' and current_user='accthub_runtime' and row_security_active('purchases')
+   where current_database()='accthub_demo_'||to_char(clock_timestamp() at time zone 'UTC','YYYYMMDD') and current_user='accthub_runtime' and row_security_active('purchases')
    and (now() at time zone 'UTC')::date=${day}::date`);
       if (!gate) throw new Error('演示环境未就绪');
       const [store] = await tx.execute(sql`select 1 from tenants where tenant=${tenant}`);
@@ -211,6 +212,8 @@ async function openShop(
           quota: 3,
           price: '490',
         });
+        await importViews(tx, tenant);
+        await saveRefundPolicy(tx, admin, 'automatic', 0);
         for (const { buyer } of accounts)
           await post(tx, tenant, `receipt:${buyer}`, 'cash', `wallet:${buyer}`, 5000n);
       }
@@ -242,73 +245,37 @@ async function reserveDemoAttempt(
   );
 }
 
-async function payReceipt(tx: PostgresJsDatabase, tenant: string, buyer: string, id: string, cents: string) {
-  // 仅演示库创建一笔完整的模拟渠道收据，金额以本人预留单为准。
-  const [row] = await tx.execute<{
-    id: string;
-    tenant: string;
-    buyer: string;
-    request_id: string;
-    cents: string;
-  }>(sql`insert into alipay_topups(tenant,buyer,request_id,merchant,app_id,seller_id,cents,state,trade_no,paid_at)
- values(${tenant},${buyer},${id},${tenant},'sandbox',${tenant},${cents},'paid',${id},clock_timestamp()) returning id,tenant,buyer,request_id,cents::text`);
-  await receive(tx, 'alipay', row);
-}
 async function settle(
   root: PostgresJsDatabase,
   { tenant, buyer }: Pick<SignedIn, 'tenant' | 'buyer'>,
   id: string
 ) {
   if (!z.uuid().safeParse(id).success) return reply({ code: 'INVALID' }, 400);
-  // 与正式回调相同，先按凭证买家锁定付款单，再在同一事务内核销跨店采购。
+  // 与取消、收款共用预留后支付的锁序，避免与关单反向等待。等待锁后再读支付终态。
   return platformDatabase(root).transaction(async (tx) => {
+    const [held] = await tx.execute<{ live: boolean }>(sql`
+      select h.state='pending' and h.expires_at>clock_timestamp() as live from checkouts h
+      join checkout_payments p on (h.tenant,h.buyer,h.request_id)=(p.tenant,p.buyer,p.checkout_id)
+      where p.tenant=${tenant} and p.buyer=${buyer} and p.request_id=${id} and p.provider='alipay'
+      for update of h`);
+    if (!held) return reply({ code: 'NOT_FOUND' }, 404);
     const [payment] = await tx.execute<{
       state: string;
       cents: string;
-      checkout_id: string;
-    }>(sql`select state,cents::text,checkout_id from checkout_payments
+      issued_at: string | null;
+    }>(sql`select state,cents::text,issued_at from checkout_payments
  where tenant=${tenant} and buyer=${buyer} and request_id=${id} and provider='alipay' for update`);
     if (!payment) return reply({ code: 'NOT_FOUND' }, 404);
     // 重放只确认原收据。过期、取消及库存变化交给共享收款事务裁决。
+    if (payment.state === 'closed') return reply({ code: 'ORDER_FINAL' }, 409);
     if (payment.state !== 'pending') return reply({ ok: true });
+    // 创建支付后若进程尚未来得及登记渠道，凭原尝试恢复，不能另开一笔或复活已失效预留。
+    if (!payment.issued_at) {
+      if (!held.live) return reply({ code: 'ORDER_FINAL' }, 409);
+      await openReceipt(tx, { tenant, buyer }, id, payment.cents);
+    }
     await payReceipt(tx, tenant, buyer, id, payment.cents);
     return reply({ ok: true });
-  });
-}
-// 仅替换外部渠道响应。退款申请、资金冻结、回查和记账共用主仓库实现。
-function sandboxChannel(tenant: string): Parameters<typeof checkChannel>[1] {
-  return {
-    tenant,
-    provider: 'alipay',
-    merchant: tenant,
-    platform: 'sandbox',
-    payee: tenant,
-    partialRefunds: true,
-    send: async () => ({}),
-    query: async (row) => ({ receipt: row.request_no, state: 'succeeded' }),
-  };
-}
-
-async function processRefund(
-  root: PostgresJsDatabase,
-  { tenant, buyer }: Pick<SignedIn, 'tenant' | 'buyer'>
-) {
-  await withTenant(tenant, async () => {
-    const db = tenantDatabase(root);
-    const rows = await db.execute<{
-      id: string;
-      admin: string;
-    }>(sql`select r.receipt_id as id,a.buyer as admin from checkout_refunds r
- join accounts a on a.tenant=r.tenant and a.role='admin'
- join alipay_topups t on t.tenant=r.tenant and t.id=r.receipt_id and t.app_id='sandbox'
- left join channel_returns c on c.tenant=r.tenant and c.topup=r.receipt_id and c.provider='alipay'
- where r.tenant=${tenant} and r.buyer=${buyer} and r.provider='alipay'
- and (r.destination is null or c.state='unknown') order by r.created_at limit 3`);
-    for (const r of rows) {
-      const source = sandboxChannel(tenant);
-      const state = await channelReturn(db, [source], { tenant, buyer: r.admin }, r.id, '演示自动审核');
-      if (state === 'unknown') await checkChannel(db, source, r.id);
-    }
   });
 }
 // 体验站按代理建立独立分店。仅处理由当天体验登录创建的代理，不接受调用方指定的店铺或身份。
@@ -321,7 +288,7 @@ async function demoBranch(root: PostgresJsDatabase, actor: SignedIn, provision =
   const brand = second ? '微光数字商店' : '星尘 AI 研选社';
   return platformDatabase(root).transaction(async (tx) => {
     const [owner] = await tx.execute(
-      sql`select buyer from accounts where tenant=${tenant} and buyer=${buyer} and role='agent' and not suspended and current_database()='accthub_demo' and current_user='accthub_runtime' and row_security_active('purchases') for update`
+      sql`select buyer from accounts where tenant=${tenant} and buyer=${buyer} and role='agent' and not suspended and current_database()='accthub_demo_'||to_char(clock_timestamp() at time zone 'UTC','YYYYMMDD') and current_user='accthub_runtime' and row_security_active('purchases') for update`
     );
     if (!owner) return reply({ code: 'FORBIDDEN' }, 403);
     const [created] = await tx.execute(
@@ -370,6 +337,7 @@ async function demoBranch(root: PostgresJsDatabase, actor: SignedIn, provision =
       const manager = { tenant: child, buyer: administrator, role: 'admin' as const };
       const shopper = { tenant: child, buyer: customer.buyer };
       const requestId = crypto.randomUUID();
+      await saveRefundPolicy(tx, manager, 'automatic', 0);
       await configureLimit(tx, manager, { version: 0, minutes: 60, capacity: 0, reviewCents: '1' });
       if (second) {
         // 代收授权只允许主店写入。分店使用专属模拟商户，不与主店或其他分店共用。
@@ -385,10 +353,17 @@ async function demoBranch(root: PostgresJsDatabase, actor: SignedIn, provision =
           expectedCents: '1690',
           ...(second ? { collector: tenant } : {}),
         });
-        const attempt = await preparePayment(checkout, shopper, requestId, {
-          provider: 'alipay',
-          cents: '1690',
-        });
+        const attempt = await preparePayment(
+          checkout,
+          shopper,
+          requestId,
+          {
+            provider: 'alipay',
+            cents: '1690',
+          },
+          child
+        );
+        await openReceipt(checkout, { tenant: child, buyer: customer.buyer }, attempt.requestId, '1690');
         await payReceipt(checkout, child, customer.buyer, attempt.requestId, '1690');
       });
       await bindAgentTenant(tx, child);
@@ -459,19 +434,16 @@ const router = createApp(
       return db[key].bind(db);
     },
   }),
-  undefined,
-  undefined,
-  () => ['alipay']
+  { checkoutMethods: { available: () => ['alipay'], merchant: (tenant: string) => tenant } }
 );
 function dispatch(root: PostgresJsDatabase, request: Request) {
   return connections.run(root, () => router.fetch(request));
 }
-const catalogPaths = new Set(['/api/auth/me', '/api/pricing', '/api/store']);
+const catalogPaths = new Set(['/api/auth/me', '/api/pricing', '/api/store', '/api/store/catalog']);
 // 只处理内核明确标注的临时数据库故障。每次尝试单独建连并重新校验身份。
 export async function catalogRead(request: Request, read: () => Promise<Response>) {
   const path = new URL(request.url).pathname;
-  if (request.method !== 'GET' || !catalogPaths.has(path))
-    throw new Error('非目录读取');
+  if (request.method !== 'GET' || !catalogPaths.has(path)) throw new Error('非目录读取');
   const response = await read();
   if (response.status !== 503 || response.headers.get('retry-after') !== '2' || request.signal.aborted)
     return response;
@@ -484,10 +456,8 @@ export async function catalogRead(request: Request, read: () => Promise<Response
 }
 
 export default {
-  async fetch(request: Request, env: Env, ctx?: { waitUntil(task: Promise<void>): void }) {
+  async fetch(request: Request, env: Env) {
     const { pathname, origin } = new URL(request.url);
-    if (request.method === 'GET' && pathname === '/readyz')
-      return reply({ revision: env.DEMO_REVISION, build: env.DEMO_BUILD, mode: 'demo', configured: true, pooled: true, runtime: "node" });
     if (request.method === 'GET' && pathname === '/api/setup/status')
       return reply({
         initialized: true,
@@ -497,7 +467,7 @@ export default {
       });
     if (request.method === 'GET' && pathname === '/api/oidc/status')
       return reply({ enabled: false, linked: false });
-    const day = new Date().toISOString().slice(0, 10);
+    const day = env.day;
     const context = request.headers.get('X-Store-Context')?.match(/^([a-f0-9]{64})(?::([ab]))?$/);
     const branch = context?.[2] === 'a' || context?.[2] === 'b' ? context[2] : undefined;
     const parent = context ? actorFor(context[1], day) : undefined;
@@ -518,15 +488,20 @@ export default {
         return reply({ code: 'NOT_FOUND' }, 404);
     }
     const guestPost =
-      request.method === 'POST' && /^\/api\/guest\/(?:start|recover|quote|view|mailbox)$/.test(pathname);
+      request.method === 'POST' &&
+      /^\/api\/guest\/(?:start|recover|quote|view|mailbox|cart-status)$/.test(pathname);
     const signin = pathname === '/api/demo/login' && request.method === 'POST';
-    const partial = partialRefund.test(pathname);
+    const partial =
+      partialRefund.test(pathname) ||
+      pathname === '/api/returns' ||
+      /^\/api\/returns\/[a-f0-9-]{36}\/(start|check)$/.test(pathname);
     const collection = pathname === '/api/branches/collection';
     const siteWrite =
       (request.method === 'PATCH' && pathname === '/api/manage/site') ||
       (request.method === 'DELETE' && /^\/api\/manage\/site\/batch\/[a-f0-9-]{36}$/.test(pathname));
     const operating =
       pathname === '/api/audit/export' ||
+      pathname === '/api/finance/reversals' ||
       siteWrite ||
       pathname === '/api/manage/site/batch' ||
       partial ||
@@ -565,7 +540,8 @@ export default {
       return reply({ code: 'FORBIDDEN' }, 403);
     const token = request.headers.get('authorization')?.slice(7) ?? '';
     const publicRead = publicShop || (request.method === 'GET' && pathname === '/api/fx');
-    const receipt = z.uuidv4().safeParse(token).success ||
+    const receipt =
+      z.uuidv4().safeParse(token).success ||
       z.tuple([z.uuidv4(), z.uuid()]).safeParse(token.split('.')).success;
     if (!guestPost && !signin && !publicRead && !receipt && !/^[a-f0-9]{64}$/.test(token))
       return reply({ code: 'UNAUTHORIZED' }, 401);
@@ -574,167 +550,146 @@ export default {
         return await catalogRead(request, async () => dispatch(drizzle(env.pool), request));
       }
       const client = env.pool;
-      let timeline: Promise<void> | undefined;
-      try {
-        const root = drizzle(client);
-        // 只读浏览不消耗每日建店名额。首次登录或试购才建立场景，之后所有目录与策略都来自这家店。
-        if (publicShop && parent && /^\/api\/shops\/[^/]+$/.test(pathname)) {
-          const target = pathname.split('/')[3];
-          const store =
-            target === 'sub-a-' + parent
-              ? branchId(parent, 'a')
-              : target === 'sub-b-' + parent
-                ? branchId(parent, 'b')
-                : parent;
-          await withTenant(store, () => runListings(tenantDatabase(root), store));
-          await applyDuePrices(platformDatabase(root), store);
+      const root = drizzle(client);
+      // 只读浏览不消耗每日建店名额。首次登录或试购才建立场景，之后所有目录与策略都来自这家店。
+      if (publicShop) {
+        const response = await dispatch(root, request);
+        if (response.status !== 404 || branch) return response;
+        if (pathname === '/api/shops/' + slug)
+          return reply({
+            offers: products,
+            brand: 'AcctHub',
+            announcement: '演示商城 · 仅供体验，请勿提交真实资料或资金。每日 UTC 00:00 重置。',
+            paused: false,
+          });
+        if (pathname === '/api/guest/policy' && new URL(request.url).searchParams.get('slug') === slug)
+          return reply({ enabled: true, overrides: {}, methods: [] });
+        return response;
+      }
+      if (guestPost) {
+        const body: unknown = await request.json().catch(() => null);
+        const target = z.object({ slug: z.string() }).safeParse(body);
+        if (!tenant || !target.success || target.data.slug !== slug) return reply({ code: 'FORBIDDEN' }, 403);
+        if (!branch && pathname === '/api/guest/view' && (await stageView(root, tenant, request, body)))
+          return reply({ ok: true });
+        if (pathname === '/api/guest/recover') {
+          const recovered = await recoverGuest(platformDatabase(root), tenant, body);
+          return recovered ? reply(recovered) : reply({ code: 'UNAUTHORIZED' }, 401);
         }
-        if (publicShop) {
-          const response = await dispatch(root, request);
-          if (response.status !== 404 || branch) return response;
-          if (pathname === '/api/shops/' + slug)
-            return reply({
-              offers: products,
-              brand: 'AcctHub',
-              announcement: '演示商城 · 仅供体验，请勿提交真实资料或资金。每日 UTC 00:00 重置。',
-              paused: false,
-            });
-          if (pathname === '/api/guest/policy' && new URL(request.url).searchParams.get('slug') === slug)
-            return reply({ enabled: true, overrides: {}, methods: [] });
-          return response;
+        if (!branch && pathname !== '/api/guest/view' && pathname !== '/api/guest/cart-status') {
+          const shop = await openShop(root, { tenant, day });
+          if (!shop.ok) return shop;
         }
-        if (guestPost) {
-          const body: unknown = await request.json().catch(() => null);
-          const target = z.object({ slug: z.string() }).safeParse(body);
-          if (!tenant || !target.success || target.data.slug !== slug)
+        if (pathname === '/api/guest/mailbox')
+          return reply(await mailboxGuest(platformDatabase(root), tenant, body));
+        if (pathname === '/api/guest/start') {
+          const result = await startGuest(platformDatabase(root), tenant, body);
+          return result ? reply(result) : reply({ code: 'INVALID' }, 400);
+        }
+        return await dispatch(
+          root,
+          new Request(request.url, {
+            method: 'POST',
+            headers: {
+              origin,
+              'Content-Type': 'application/json',
+              'X-Visit': request.headers.get('X-Visit') ?? '',
+              'X-Visit-Source': request.headers.get('X-Visit-Source') ?? '',
+            },
+            body: JSON.stringify(body),
+          })
+        );
+      }
+      if (signin) {
+        const input = login.safeParse(await request.json().catch(() => null));
+        if (!input.success) return reply({ code: 'INVALID' }, 400);
+        const result = await openShop(root, { tenant: actorFor(input.data.seed, day), day }, input.data.role);
+        if (!result.ok || !['agent', 'agentB'].includes(input.data.role)) return result;
+        const { token } = z.object({ token: z.string() }).parse(await result.json());
+        const agent = await session(platformDatabase(root), token);
+        if (!agent) return reply({ code: 'UNAUTHORIZED' }, 401);
+        const prepared = await demoBranch(root, agent, true);
+        return prepared.ok ? reply({ token }) : prepared;
+      }
+      const payment = pathname === '/api/demo/cashier';
+      // 普通请求交由内核中间件鉴权。仅在演示层需要使用身份时额外读取，不跨请求缓存会话。
+      const needsActor =
+        payment ||
+        order ||
+        operating ||
+        pathname === '/api/demo/branch' ||
+        pathname === '/api/branches/funds' ||
+        pathname === '/api/manage/usdt/rate' ||
+        pathname === '/api/partnerships' ||
+        pathname === '/api/manage/site';
+      const member = needsActor && !receipt ? await session(platformDatabase(root), token) : undefined;
+      const guest = receipt ? await receiptActor(platformDatabase(root), token) : undefined;
+      if (receipt && (!guest || guest.tenant !== tenant)) return reply({ code: 'UNAUTHORIZED' }, 401);
+      if (
+        receipt &&
+        (payment ||
+          pathname === '/api/orders' ||
+          pathname === '/api/orders/cart' ||
+          pathname === '/api/checkout/cart')
+      )
+        return reply({ code: 'FORBIDDEN' }, 403);
+      if (pathname === '/api/demo/branch')
+        return member && request.method === 'POST'
+          ? await demoBranch(root, member)
+          : reply({ code: 'FORBIDDEN' }, 403);
+      const actor = member ?? guest;
+      if (operating || pathname === '/api/branches/funds') {
+        // 同一体验场景的主店和分店各有独立会话。供货邀请不能通过已知店铺短名跨场景建联。
+        if (
+          !parent ||
+          !actor ||
+          ![parent, branchId(parent, 'a'), branchId(parent, 'b')].includes(actor.tenant)
+        )
+          return reply({ code: 'FORBIDDEN' }, 403);
+        if (request.method === 'POST' || siteWrite) {
+          if (actor.role !== (pathname === '/api/branches/funds' ? 'agent' : 'admin'))
             return reply({ code: 'FORBIDDEN' }, 403);
-          if (pathname === '/api/guest/recover') {
-            const recovered = await recoverGuest(platformDatabase(root), tenant, body);
-            return recovered ? reply(recovered) : reply({ code: 'UNAUTHORIZED' }, 401);
+          if (pathname === '/api/partnerships') {
+            const target = invitation.safeParse(
+              await request
+                .clone()
+                .json()
+                .catch(() => null)
+            );
+            if (!target.success) return reply({ code: 'INVALID' }, 400);
+            if (!['demo-', 'sub-a-', 'sub-b-'].some((prefix) => target.data.retailer === prefix + parent))
+              return reply({ code: 'FORBIDDEN' }, 403);
           }
-          if (!branch && pathname !== '/api/guest/view') {
-            const shop = await openShop(root, { tenant, day });
-            if (!shop.ok) return shop;
-          }
-          if (pathname === '/api/guest/mailbox') return reply(await mailboxGuest(platformDatabase(root), tenant, body));
-          if (pathname === '/api/guest/start') {
-            const result = await startGuest(platformDatabase(root), tenant, body);
-            return result ? reply(result) : reply({ code: 'INVALID' }, 400);
-          }
-          return await dispatch(
-            root,
-            new Request(request.url, {
-              method: 'POST',
-              headers: {
-                origin,
-                'Content-Type': 'application/json',
-                'X-Visit': request.headers.get('X-Visit') ?? '',
-                'X-Visit-Source': request.headers.get('X-Visit-Source') ?? '',
-              },
-              body: JSON.stringify(body),
-            })
-          );
-        }
-        if (signin) {
-          const input = login.safeParse(await request.json().catch(() => null));
-          if (!input.success) return reply({ code: 'INVALID' }, 400);
-          const result = await openShop(
-            root,
-            { tenant: actorFor(input.data.seed, day), day },
-            input.data.role
-          );
-          if (!result.ok || !['agent', 'agentB'].includes(input.data.role)) return result;
-          const { token } = z.object({ token: z.string() }).parse(await result.json());
-          const agent = await session(platformDatabase(root), token);
-          if (!agent) return reply({ code: 'UNAUTHORIZED' }, 401);
-          const prepared = await demoBranch(root, agent, true);
-          return prepared.ok ? reply({ token }) : prepared;
-        }
-        const payment = pathname === '/api/demo/cashier';
-        // 普通请求交由内核中间件鉴权。仅在演示层需要使用身份时额外读取，不跨请求缓存会话。
-        const needsActor = payment || order || operating || pathname === '/api/demo/branch' ||
-          pathname === '/api/branches/funds' || pathname === '/api/manage/usdt/rate' ||
-          pathname === '/api/partnerships' || pathname === '/api/manage/site';
-        const member = needsActor && !receipt ? await session(platformDatabase(root), token) : undefined;
-        const guest = receipt ? await receiptActor(platformDatabase(root), token) : undefined;
-        if (receipt && (!guest || guest.tenant !== tenant)) return reply({ code: 'UNAUTHORIZED' }, 401);
-        if (receipt && (payment || pathname === '/api/orders' || pathname === '/api/orders/cart' || pathname === '/api/checkout/cart')) return reply({ code: 'FORBIDDEN' }, 403);
-        if (pathname === '/api/demo/branch')
-          return member && request.method === 'POST'
-            ? await demoBranch(root, member)
-            : reply({ code: 'FORBIDDEN' }, 403);
-        const actor = member ?? guest;
-        if (member?.role === 'admin' && pathname === '/api/partnerships' && request.method === 'GET')
-          await applyDuePrices(platformDatabase(root), member.tenant);
-        if (member && pathname === '/api/manage/site' && request.method === 'GET')
-          await withTenant(member.tenant, () => runListings(tenantDatabase(root), member.tenant));
-        if (operating || pathname === '/api/branches/funds') {
-          // 同一体验场景的主店和分店各有独立会话。供货邀请不能通过已知店铺短名跨场景建联。
-          if (
-            !parent ||
-            !actor ||
-            ![parent, branchId(parent, 'a'), branchId(parent, 'b')].includes(actor.tenant)
-          )
-            return reply({ code: 'FORBIDDEN' }, 403);
-          if (request.method === 'POST' || siteWrite) {
-            if (actor.role !== (pathname === '/api/branches/funds' ? 'agent' : 'admin')) return reply({ code: 'FORBIDDEN' }, 403);
-            if (pathname === '/api/partnerships') {
-              const target = invitation.safeParse(
-                await request
-                  .clone()
-                  .json()
-                  .catch(() => null)
-              );
-              if (!target.success) return reply({ code: 'INVALID' }, 400);
-              if (!['demo-', 'sub-a-', 'sub-b-'].some((prefix) => target.data.retailer === prefix + parent))
-                return reply({ code: 'FORBIDDEN' }, 403);
-            }
-            const [allowed] = await reserveDemoAttempt(root, actor.tenant, 'shop');
-            if (!allowed) return reply({ code: 'RATE_LIMITED' }, 429);
-          }
-        }
-        if (actor?.role === 'admin' && pathname === '/api/manage/usdt/rate' && request.method === 'GET')
-          return reply({ value: '67200', source: 'Sandbox' });
-        if (payment && member) return await cashier(root, member, request);
-        if ((payment || order) && !actor) return reply({ code: 'UNAUTHORIZED' }, 401);
-        if (actor && order && !pathname.endsWith('/claim') && !pathname.endsWith('/refund')) {
-          const [allowed] = await reserveDemoAttempt(root, actor.tenant);
+          const [allowed] = await reserveDemoAttempt(root, actor.tenant, 'shop');
           if (!allowed) return reply({ code: 'RATE_LIMITED' }, 429);
         }
-        const registered = collection && parent ? branchId(parent, 'b') : undefined;
-        const response =
-          actor && request.method === 'POST' && pathname.startsWith('/api/demo/pay/')
-            ? await settle(root, actor, pathname.slice('/api/demo/pay/'.length))
-            : !partial && !registered
-              ? await dispatch(root, request)
-              : await createApp(
-                  root,
-                  partial && actor ? [sandboxChannel(actor.tenant)] : undefined,
+      }
+      if (actor?.role === 'admin' && pathname === '/api/manage/usdt/rate' && request.method === 'GET')
+        return reply({ value: '67200', source: 'Sandbox' });
+      if (payment && member) return await cashier(root, member, request);
+      if ((payment || order) && !actor) return reply({ code: 'UNAUTHORIZED' }, 401);
+      if (actor && order && !pathname.endsWith('/claim') && !pathname.endsWith('/refund')) {
+        const [allowed] = await reserveDemoAttempt(root, actor.tenant);
+        if (!allowed) return reply({ code: 'RATE_LIMITED' }, 429);
+      }
+      const registered = collection && parent ? branchId(parent, 'b') : undefined;
+      const response =
+        actor && request.method === 'POST' && pathname.startsWith('/api/demo/pay/')
+          ? await settle(root, actor, pathname.slice('/api/demo/pay/'.length))
+          : !partial && !registered
+            ? await dispatch(root, request)
+            : await createApp(root, {
+                channels: partial && actor ? [sandboxChannel(root, actor.tenant)] : undefined,
+                registrations:
                   registered && parent
                     ? [{ tenant: registered, merchant: registered, platform: parent, active: true }]
-                    : undefined
-                ).fetch(request);
-        if (actor && order && response.ok) {
-          if (pathname.endsWith('/refund') || pathname.startsWith('/api/demo/pay/'))
-            await processRefund(root, actor);
-          // 支付意图与库存提醒不会写入订单事件。交易提交后再投递时间线，租约到期可接管。
-          if (pathname !== '/api/restock-alerts' && !pathname.endsWith('/payments')) {
-            timeline = withTenant(actor.tenant, async () => {
-              const db = tenantDatabase(root);
-              for (let i = 0; i < 2; i++) {
-                if (await processNext(db, actor.tenant) !== 'done') break;
-              }
-            });
-          }
-        }
-        return response;
-      } finally {
-        if (timeline) {
-          const finish = timeline.catch(() => console.warn('时间线待恢复'));
-          if (ctx) ctx.waitUntil(finish);
-          else await finish;
-        }
+                    : undefined,
+              }).fetch(request);
+      if (actor && order && response.ok && pathname.endsWith('/payments')) {
+        const p = z.object({ requestId: z.uuid(), cents: z.string() }).parse(await response.clone().json());
+        await withTenant(actor.tenant, () => openReceipt(tenantDatabase(root), actor, p.requestId, p.cents));
       }
+      return response;
     } catch (error) {
       if (error instanceof Conflict)
         return reply(
@@ -743,7 +698,13 @@ export default {
         );
       const route = catalogPaths.has(pathname) ? pathname : 'other';
       const code = error instanceof Error && 'code' in error ? error.code : null;
-      const reason = typeof code === 'string' && /^(?:08[A-Z0-9]{3}|57P0[123]|ECONNRESET|ETIMEDOUT|CONNECT_TIMEOUT|CONNECTION_CLOSED|EAI_AGAIN|ENOTFOUND)$/.test(code) ? code : 'unknown';
+      const reason =
+        typeof code === 'string' &&
+        /^(?:08[A-Z0-9]{3}|57P0[123]|ECONNRESET|ETIMEDOUT|CONNECT_TIMEOUT|CONNECTION_CLOSED|EAI_AGAIN|ENOTFOUND)$/.test(
+          code
+        )
+          ? code
+          : 'unknown';
       console.error('演示请求未完成', route, reason);
       return reply({ code: 'UNAVAILABLE' }, 503);
     }

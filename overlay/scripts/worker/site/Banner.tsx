@@ -232,7 +232,38 @@ function Cashier({
   );
 }
 
-export function Banner({ lang, session, exit }: { lang: string; session: string; exit: () => void }) {
+const paused: Record<string, string> = {
+  'zh-CN': '今日新体验名额已满，可继续浏览商品。请在 UTC 00:00 重置后试购。',
+  'zh-TW': '今日新體驗名額已滿，可繼續瀏覽商品。請在 UTC 00:00 重設後試購。',
+  en: 'New demo sessions are full today. Browse the catalog or try purchasing after 00:00 UTC.',
+  ja: '本日の新規体験枠は満員です。閲覧は可能です。UTC 00:00 以降に再度お試しください。',
+  ko: '오늘의 새 체험 한도가 찼습니다. 상품을 둘러보거나 UTC 00:00 이후 구매를 시도해 주세요.',
+};
+function Availability({ lang }: { lang: string }) {
+  const status = useQuery({
+    queryKey: ['demo', 'availability'],
+    staleTime: 60000,
+    retry: false,
+    queryFn: ({ signal }) => api(z.object({ accepting: z.boolean() }), '', '/demo/status', { signal }),
+  });
+  if (status.data?.accepting === false)
+    return (
+      <p role="status" className="demo-banner text-sm">
+        {paused[lang] ?? paused.en}
+      </p>
+    );
+  if (status.error)
+    return (
+      <button className="demo-banner" type="button" onClick={() => void status.refetch()}>
+        {labels[lang]?.[5] ?? labels.en[5]}
+      </button>
+    );
+  return null;
+}
+export function Banner(props: { lang: string; session: string; exit: () => void }) {
+  return props.session ? <SwitchAccount {...props} /> : <Availability lang={props.lang} />;
+}
+function SwitchAccount({ lang, session, exit }: { lang: string; session: string; exit: () => void }) {
   const w = words[lang] ?? words.en;
   // 旧身份的私有查询可能还在逐项加载。提前注销会让后续请求落到失效会话。
   const reads = useIsFetching();

@@ -4,36 +4,44 @@ import { chromium, expect as baseExpect } from '@playwright/test';
 import { products } from './products.ts';
 
 async function weakNetwork(browser, origin) {
-  const page = await browser.newPage({viewport:{width:390,height:844}});
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   try {
-    await page.route('**/*', route=>new URL(route.request().url()).origin===origin ? route.continue():route.abort());
+    await page.route('**/*', (route) =>
+      new URL(route.request().url()).origin === origin ? route.continue() : route.abort()
+    );
     const session = await page.context().newCDPSession(page);
     await session.send('Network.enable');
-    await session.send('Network.setCacheDisabled',{cacheDisabled:true});
-    await session.send('Network.emulateNetworkConditions',{
-      offline:false,latency:180,downloadThroughput:200000,uploadThroughput:80000
+    await session.send('Network.setCacheDisabled', { cacheDisabled: true });
+    await session.send('Network.emulateNetworkConditions', {
+      offline: false,
+      latency: 180,
+      downloadThroughput: 200000,
+      uploadThroughput: 80000,
     });
-    const errors=[];
-    page.on('pageerror',e=>errors.push(e.name));
-    page.on('response',r=>{if(r.status()>=500) errors.push(r.status())});
-    let catalogs=0,policies=0;
-    page.on('request',req=>{
-      const path=new URL(req.url()).pathname;
-      if(/^\/api\/shops\/[^/]+$/.test(path))catalogs++;
-      if(path==='/api/guest/policy')policies++;
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.name));
+    page.on('response', (r) => {
+      if (r.status() >= 500) errors.push(r.status());
     });
-    const start=Date.now();
-    await page.goto(origin,{waitUntil:'domcontentloaded',timeout:30000});
-    const item=page.locator('a[href^="/item/"]:visible').first();
-    await item.waitFor({timeout:30000});
-    const ready=Date.now()-start;
-    await baseExpect.poll(() => ({catalogs,policies})).toEqual({catalogs:1,policies:1});
+    let catalogs = 0,
+      policies = 0;
+    page.on('request', (req) => {
+      const path = new URL(req.url()).pathname;
+      if (/^\/api\/shops\/[^/]+$/.test(path)) catalogs++;
+      if (path === '/api/guest/policy') policies++;
+    });
+    const start = Date.now();
+    await page.goto(origin, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    const item = page.locator('a[href^="/item/"]:visible').first();
+    await item.waitFor({ timeout: 30000 });
+    const ready = Date.now() - start;
+    await baseExpect.poll(() => ({ catalogs, policies })).toEqual({ catalogs: 1, policies: 1 });
     await item.click();
-    await page.getByText('选择方案与规格',{exact:true}).first().waitFor({timeout:15000});
-    const detail=Date.now()-start-ready;
-    console.log('弱网冷启动商品可见与详情可操作毫秒',ready,detail);
-    assert.ok(ready<15000 && detail<8000,'弱网商品加载超出预算');
-    assert.deepEqual(errors,[]);
+    await page.getByText('选择方案与规格', { exact: true }).first().waitFor({ timeout: 15000 });
+    const detail = Date.now() - start - ready;
+    console.log('弱网冷启动商品可见与详情可操作毫秒', ready, detail);
+    assert.ok(ready < 15000 && detail < 8000, '弱网商品加载超出预算');
+    assert.deepEqual(errors, []);
   } finally {
     await page.close();
   }
@@ -43,43 +51,62 @@ async function initialDirectory(browser, origin) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
     // 后端休眠时不能把首页渲染成空店。恢复后以实际返回的可售商品为准。
-    await page.route('**/api/site', route => route.abort());
+    await page.route('**/api/site', (route) => route.abort());
     await page.goto(origin, { waitUntil: 'domcontentloaded' });
     const rows = page.locator('.acct-catalog-row');
-    await baseExpect(rows).toHaveCount(products.filter(item => item.featured).length);
+    await baseExpect(rows).toHaveCount(products.filter((item) => item.featured).length);
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await baseExpect(rows).toHaveCount(products.filter(item => item.featured).length);
+    await baseExpect(rows).toHaveCount(products.filter((item) => item.featured).length);
     await page.unroute('**/api/site');
-    await page.route('**/api/shops/*', route => route.fulfill({ json: {
-      offers: [products[0]], brand: 'AcctHub', announcement: '', paused: false,
-    } }));
+    await page.route('**/api/shops/*', (route) =>
+      route.fulfill({
+        json: {
+          offers: [products[0]],
+          brand: 'AcctHub',
+          announcement: '',
+          paused: false,
+        },
+      })
+    );
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await baseExpect(rows).toHaveCount(1, {timeout: 15000});
+    await baseExpect(rows).toHaveCount(1, { timeout: 15000 });
     await baseExpect(rows.first()).toContainText(products[0].title);
     await page.unroute('**/api/shops/*');
     await page.evaluate(() => sessionStorage.setItem('accthub.store.session', '0'.repeat(64)));
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await baseExpect.poll(() => page.evaluate(() => sessionStorage.getItem('accthub.store.session') === null)).toBe(true);
-    await baseExpect(rows).toHaveCount(products.filter(item => item.featured).length, { timeout: 15000 });
+    await baseExpect
+      .poll(() => page.evaluate(() => sessionStorage.getItem('accthub.store.session') === null))
+      .toBe(true);
+    await baseExpect(rows).toHaveCount(products.filter((item) => item.featured).length, { timeout: 15000 });
     console.log('新访客目录、断连刷新、实时商品替换和失效会话恢复通过');
-  } finally { await page.close(); }
+  } finally {
+    await page.close();
+  }
 }
 
 export async function classicBrowser(origin) {
   const browser = await chromium.launch();
   try {
-    if(new URL(origin).hostname==='127.0.0.1') { await initialDirectory(browser, origin); await weakNetwork(browser,origin); }
+    if (new URL(origin).hostname === '127.0.0.1') {
+      await initialDirectory(browser, origin);
+      await weakNetwork(browser, origin);
+    }
     const errors = [];
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const local = new URL(origin).hostname === '127.0.0.1';
-    if(local){
+    if (local) {
       // 虚拟读屏只在本机测试上下文中注入，不写入商城资源或线上页面。
-      const {build}=await import('esbuild');
-      const {outputFiles}=await build({
-        stdin:{contents:"import {virtual} from '@guidepup/virtual-screen-reader'; window.acctReader=virtual;",resolveDir:process.cwd()},
-        bundle:true,write:false,platform:'browser',
+      const { build } = await import('esbuild');
+      const { outputFiles } = await build({
+        stdin: {
+          contents: "import {virtual} from '@guidepup/virtual-screen-reader'; window.acctReader=virtual;",
+          resolveDir: process.cwd(),
+        },
+        bundle: true,
+        write: false,
+        platform: 'browser',
       });
-      await page.addInitScript({content:outputFiles[0].text});
+      await page.addInitScript({ content: outputFiles[0].text });
     }
     let guestOrders = 0;
     page.on('dialog', (dialog) => {
@@ -121,7 +148,7 @@ export async function classicBrowser(origin) {
     });
     const captures = local && process.env.CLASSIC_VISUAL_DIR;
     const checked = new Set();
-    const checkLayout = async (label, widths=[1440, 1280, 1024, 768, 640, 390, 320]) => {
+    const checkLayout = async (label, widths = [1440, 1280, 1024, 768, 640, 390, 320]) => {
       if (new URL(origin).hostname !== '127.0.0.1' || checked.has(label)) return;
       checked.add(label);
       const initial = page.viewportSize();
@@ -133,31 +160,56 @@ export async function classicBrowser(origin) {
               requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
             );
             const problems = [];
-            for(const el of document.querySelectorAll('button,a[href],input,select,textarea,[role="button"],dialog[open]')){
-              if (!el.getClientRects().length || el.closest('[inert],[aria-hidden=true]') || !el.checkVisibility({visibilityProperty:true})) continue;
-              const named=el.getAttribute('aria-label')?.trim() ||
-                el.getAttribute('aria-labelledby')?.split(/\s+/).some(id=>document.getElementById(id)?.textContent.trim()) ||
-                el.title?.trim() || [...(el.labels??[])].some(l=>l.textContent.trim()) ||
-                (el.matches('a,button,[role=button]')&&(el.textContent.trim()||el.querySelector('img[alt]')?.alt));
-              if(!named)problems.push(el.tagName+' 缺少可访问名称 '+el.className.slice(0,32));
+            for (const el of document.querySelectorAll(
+              'button,a[href],input,select,textarea,[role="button"],dialog[open]'
+            )) {
+              if (
+                !el.getClientRects().length ||
+                el.closest('[inert],[aria-hidden=true]') ||
+                !el.checkVisibility({ visibilityProperty: true })
+              )
+                continue;
+              const named =
+                el.getAttribute('aria-label')?.trim() ||
+                el
+                  .getAttribute('aria-labelledby')
+                  ?.split(/\s+/)
+                  .some((id) => document.getElementById(id)?.textContent.trim()) ||
+                el.title?.trim() ||
+                [...(el.labels ?? [])].some((l) => l.textContent.trim()) ||
+                (el.matches('a,button,[role=button]') &&
+                  (el.textContent.trim() || el.querySelector('img[alt]')?.alt));
+              if (!named) problems.push(el.tagName + ' 缺少可访问名称 ' + el.className.slice(0, 32));
             }
             const dialogs = [...document.querySelectorAll('dialog:modal')];
-            if(dialogs.length && !dialogs.some(el=>el.contains(document.activeElement)))problems.push('焦点离开模态窗口');
+            if (dialogs.length && !dialogs.some((el) => el.contains(document.activeElement)))
+              problems.push('焦点离开模态窗口');
             for (const el of dialogs) {
-              const box=el.getBoundingClientRect();
-              if(box.x < -1 || box.y < -1 || box.right > innerWidth+1 || box.bottom > innerHeight+1)problems.push('弹窗超出视口');
-              if(el.scrollWidth>el.clientWidth+1)problems.push('弹窗横向溢出');
+              const box = el.getBoundingClientRect();
+              if (box.x < -1 || box.y < -1 || box.right > innerWidth + 1 || box.bottom > innerHeight + 1)
+                problems.push('弹窗超出视口');
+              if (el.scrollWidth > el.clientWidth + 1) problems.push('弹窗横向溢出');
             }
             const support = document.querySelector('.acct-support > button')?.getBoundingClientRect();
             const bar = document.querySelector('.acct-purchase-bar')?.getBoundingClientRect();
             if (support?.height && bar?.height && support.bottom > bar.top) problems.push('客服与结算栏重叠');
-            for (const action of document.querySelectorAll('dialog:modal button,.acct-commerce button,[data-guest-orders] button,[data-cart] button')) {
-              if (!action.clientWidth || action.matches('.truncate') || !action.checkVisibility({ visibilityProperty: true })) continue;
-              if (action.scrollWidth > action.clientWidth + 2 && !action.querySelector('.truncate')) problems.push('按钮内容超宽 '+action.className.slice(0,36));
+            for (const action of document.querySelectorAll(
+              'dialog:modal button,.acct-commerce button,[data-guest-orders] button,[data-cart] button'
+            )) {
+              if (
+                !action.clientWidth ||
+                action.matches('.truncate') ||
+                !action.checkVisibility({ visibilityProperty: true })
+              )
+                continue;
+              if (action.scrollWidth > action.clientWidth + 2 && !action.querySelector('.truncate'))
+                problems.push('按钮内容超宽 ' + action.className.slice(0, 36));
             }
-            if (innerWidth < 768) for (const table of document.querySelectorAll('table[data-responsive-table]')) {
-              if (table.clientWidth && table.scrollWidth > table.clientWidth + 2) problems.push('小屏表格横向溢出');
-            }
+            if (innerWidth < 768)
+              for (const table of document.querySelectorAll('table[data-responsive-table]')) {
+                if (table.clientWidth && table.scrollWidth > table.clientWidth + 2)
+                  problems.push('小屏表格横向溢出');
+              }
             const root = document.documentElement;
             if (root.scrollWidth > root.clientWidth + 1) problems.push('页面横向溢出');
             const nav = document.querySelector('.classic-mast > nav');
@@ -170,58 +222,69 @@ export async function classicBrowser(origin) {
             }
             return problems;
           });
-          if (width===320 || width===1440) {
+          if (width === 320 || width === 1440) {
             const active = page.locator('dialog:modal:focus-within');
             if (await active.count()) {
               await expect(active).toHaveAccessibleName(/\S/);
-              const tree=await active.ariaSnapshot();
-              assert.match(tree,/dialog ".+"/,label+' 弹窗未向读屏暴露名称');
-              assert.match(tree,/button ".+"/,label+' 弹窗没有可读操作');
+              const tree = await active.ariaSnapshot();
+              assert.match(tree, /dialog ".+"/, label + ' 弹窗未向读屏暴露名称');
+              assert.match(tree, /button ".+"/, label + ' 弹窗没有可读操作');
             } else {
-              const tree=await page.locator('body').ariaSnapshot();
-              assert.match(tree,/main\b|heading\b|alert\b|status\b/,label+' 无正文或状态语义');
+              const tree = await page.locator('body').ariaSnapshot();
+              assert.match(tree, /main\b|heading\b|alert\b|status\b/, label + ' 无正文或状态语义');
             }
           }
-          if (local && width===320) {
-            const result=await page.evaluate(async()=>{
-              const container=document.querySelector('dialog:modal:focus-within, #acct-floating-support-panel') ?? document.body;
-              const reader=window.acctReader;
-              await reader.start({container});
+          if (local && width === 320) {
+            const result = await page.evaluate(async () => {
+              const container =
+                document.querySelector('dialog:modal:focus-within, #acct-floating-support-panel') ??
+                document.body;
+              const reader = window.acctReader;
+              await reader.start({ container });
               try {
-                const finished=async()=>container===document.body
-                  ? await reader.lastSpokenPhrase()==='end of document'
-                  : reader.activeNode===container || reader.activeNode===null;
+                const finished = async () =>
+                  container === document.body
+                    ? (await reader.lastSpokenPhrase()) === 'end of document'
+                    : reader.activeNode === container || reader.activeNode === null;
                 await reader.next();
-                for(let i=1;i<1500 && !await finished();i++)await reader.next();
-                const phrases=await reader.spokenPhraseLog();
-                return {count:phrases.length,finished:await finished(),named:phrases.some(p=>/button, |heading, |link, |text box, |dialog, /.test(p))};
-              }finally{
+                for (let i = 1; i < 1500 && !(await finished()); i++) await reader.next();
+                const phrases = await reader.spokenPhraseLog();
+                return {
+                  count: phrases.length,
+                  finished: await finished(),
+                  named: phrases.some((p) => /button, |heading, |link, |text box, |dialog, /.test(p)),
+                };
+              } finally {
                 await reader.stop();
               }
             });
-            console.log('虚拟读屏',label,result.count,result.finished,result.named);
-            assert.ok(result.count>2 && result.finished && result.named,label+' 读屏遍历失败');
+            console.log('虚拟读屏', label, result.count, result.finished, result.named);
+            assert.ok(result.count > 2 && result.finished && result.named, label + ' 读屏遍历失败');
           }
           if (captures && [320, 1440].includes(width)) {
             await page.evaluate(() => document.fonts.ready);
             await page.mouse.move(0, 0);
             await page.screenshot({
               path: resolve(captures, `${label}-${width}.png`),
-              fullPage: true, animations: 'disabled', caret: 'hide',
-              style: '*,*::before,*::after {transition:none!important;animation:none!important}'
+              fullPage: true,
+              animations: 'disabled',
+              caret: 'hide',
+              style: '*,*::before,*::after {transition:none!important;animation:none!important}',
             });
           }
           assert.deepEqual(failures, [], `${label} ${width}px ${failures.join('、')}`);
         }
       } finally {
         await page.setViewportSize(initial);
-        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+        await page.evaluate(
+          () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+        );
       }
     };
     const checkDrawer = async (label, trigger) => {
       if (new URL(origin).hostname !== '127.0.0.1') return;
       const initial = page.viewportSize();
-      await page.setViewportSize({width:390,height:844});
+      await page.setViewportSize({ width: 390, height: 844 });
       try {
         await trigger.focus();
         await trigger.press('Enter');
@@ -230,19 +293,21 @@ export async function classicBrowser(origin) {
         await expect(drawer.locator('button:focus')).toHaveCount(1);
         await page.keyboard.press('Control+k');
         await expect(page.locator('dialog:modal')).toHaveCount(1);
-        await checkLayout(label,[768,640,390,320]);
+        await checkLayout(label, [768, 640, 390, 320]);
         await page.keyboard.press('Escape');
         await expect(drawer).toHaveCount(0);
         await expect(trigger).toBeFocused();
         await trigger.click();
         await expect(drawer).toBeVisible();
-        await page.setViewportSize({width:1024,height:900});
+        await page.setViewportSize({ width: 1024, height: 900 });
         await expect(drawer).toHaveCount(0);
-        await page.setViewportSize({width:390,height:844});
+        await page.setViewportSize({ width: 390, height: 844 });
         await expect(trigger).toBeVisible();
       } finally {
         await page.setViewportSize(initial);
-        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+        await page.evaluate(
+          () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+        );
       }
     };
     const shot = async (label) => {
@@ -271,15 +336,21 @@ export async function classicBrowser(origin) {
     if (new URL(origin).hostname === '127.0.0.1') {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       const skip = page.locator('.acct-skip-link');
-      await expect(page.locator('.acct-marquee-track [aria-hidden=true]:not([tabindex="-1"])')).toHaveCount(0);
+      await expect(page.locator('.acct-marquee-track [aria-hidden=true]:not([tabindex="-1"])')).toHaveCount(
+        0
+      );
       await skip.focus();
       await page.keyboard.press('Enter');
       await expect(page.locator('#acct-main-content')).toBeFocused();
       await page.keyboard.press('Tab');
-      assert.equal(await page.evaluate(() => {
-        const focus = document.activeElement;
-        return !!focus?.closest('#acct-main-content') && getComputedStyle(focus).outlineStyle !== 'none';
-      }), true, '跳转后首个控件应有可见焦点');
+      assert.equal(
+        await page.evaluate(() => {
+          const focus = document.activeElement;
+          return !!focus?.closest('#acct-main-content') && getComputedStyle(focus).outlineStyle !== 'none';
+        }),
+        true,
+        '跳转后首个控件应有可见焦点'
+      );
       await page.emulateMedia({ reducedMotion: 'no-preference' });
     }
     if (local) {
@@ -297,7 +368,7 @@ export async function classicBrowser(origin) {
         await expect(page.locator('#acct-floating-support-panel')).toBeVisible();
         await shot('support-panel');
         await page.keyboard.press('Escape');
-        await expect(support).toHaveAttribute('aria-expanded','false');
+        await expect(support).toHaveAttribute('aria-expanded', 'false');
         await expect(support).toBeFocused();
       }
     }
@@ -350,7 +421,7 @@ export async function classicBrowser(origin) {
     });
     assert.ok(gap >= 16, `支付方式与优惠券间距过小，实际为 ${gap}px`);
     await visit(link, 'product-gemini');
-    await checkDrawer('product-drawer',page.getByText('选择方案与规格',{exact:true}).first());
+    await checkDrawer('product-drawer', page.getByText('选择方案与规格', { exact: true }).first());
     for (const action of ['refund', 'claim']) {
       if (action === 'claim') await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(origin + link);
@@ -460,7 +531,7 @@ export async function classicBrowser(origin) {
     assert.equal(await page.evaluate(() => sessionStorage.getItem('accthub.store.session')), null);
     console.log('游客邮箱免登录查单和退出通过');
     if (local) {
-      await page.goto(origin+link);
+      await page.goto(origin + link);
       await page.locator('[data-guest-email]').fill('delivery@example.invalid');
       await page.locator('[data-payment-method="alipay_demo"]').click();
       await submitGuest();
@@ -492,7 +563,8 @@ export async function classicBrowser(origin) {
         await expect(button).toBeEnabled();
         // 明确验证本次角色、原场景、登录结果和目标文档。拒绝把无关跳转当作切换成功。
         const [, navigation] = await Promise.all([
-          page.waitForResponse((r) => r.url() === origin + '/api/demo/login' && r.request().method() === 'POST')
+          page
+            .waitForResponse((r) => r.url() === origin + '/api/demo/login' && r.request().method() === 'POST')
             .then((r) => {
               assert.equal(r.request().postDataJSON().role, role);
               assert.ok(r.request().postDataJSON().seed === scene);
@@ -564,7 +636,10 @@ export async function classicBrowser(origin) {
         await expect(page.locator('main')).toContainText('提现记录');
       }
       if (role !== 'member') {
-        await checkDrawer(role+'-drawer',page.locator('main button[aria-haspopup=dialog]:has(.lucide-menu)').first());
+        await checkDrawer(
+          role + '-drawer',
+          page.locator('main button[aria-haspopup=dialog]:has(.lucide-menu)').first()
+        );
         const tabs = await page
           .locator('aside [data-tab]:visible')
           .evaluateAll((nodes) => nodes.map((n) => n.dataset.tab));
@@ -573,92 +648,111 @@ export async function classicBrowser(origin) {
           if (tab === 'overview') continue;
           console.log('tab', role, tab);
           const nav = page.locator(`aside [data-tab="${tab}"]:visible`).first();
-          if(local && role==='admin' && tab==='tickets'){
+          if (local && role === 'admin' && tab === 'tickets') {
             // 挂起首个工单分块，验证导航选中、切走和再次进入均不依赖下载完成。
-            const pattern='**/AdminTicketsPanel-*.js';
-            const gate=Promise.withResolvers();
-            const hold=async route=>{
+            const pattern = '**/AdminTicketsPanel-*.js';
+            const gate = Promise.withResolvers();
+            const hold = async (route) => {
               await gate.promise;
               await route.continue();
             };
-            await page.route(pattern,hold);
+            await page.route(pattern, hold);
             try {
-              const request=page.waitForRequest(pattern);
+              const request = page.waitForRequest(pattern);
               await nav.click();
               await request;
-              await expect(nav).toHaveAttribute('aria-current','page',{timeout:3000});
-              const finance=page.locator('aside [data-tab="finance"]:visible');
+              await expect(nav).toHaveAttribute('aria-current', 'page', { timeout: 3000 });
+              const finance = page.locator('aside [data-tab="finance"]:visible');
               await finance.click();
-              await expect(finance).toHaveAttribute('aria-current','page');
+              await expect(finance).toHaveAttribute('aria-current', 'page');
               await nav.click();
-              await expect(nav).toHaveAttribute('aria-current','page',{timeout:3000});
+              await expect(nav).toHaveAttribute('aria-current', 'page', { timeout: 3000 });
             } finally {
               gate.resolve();
-              await page.unroute(pattern,hold);
+              await page.unroute(pattern, hold);
             }
           } else await nav.click();
           try {
             await expect(nav).toHaveAttribute('aria-current', 'page');
           } catch (error) {
-            console.error('导航失败',role,tab,new URL(page.url()).pathname,page.viewportSize(),errors,await page.locator('aside').count());
+            console.error(
+              '导航失败',
+              role,
+              tab,
+              new URL(page.url()).pathname,
+              page.viewportSize(),
+              errors,
+              await page.locator('aside').count()
+            );
             throw error;
           }
           await page.waitForLoadState('networkidle');
-          if(role==='admin' && tab==='tickets'){
-            await expect(page.getByRole('heading',{name:'全站售后工单总控中心',exact:true})).toBeVisible();
+          if (role === 'admin' && tab === 'tickets') {
+            await expect(
+              page.getByRole('heading', { name: '全站售后工单总控中心', exact: true })
+            ).toBeVisible();
           }
-          if (role==='admin' && tab==='finance' && local) {
-            const report=page.locator('main .finance-main');
+          if (role === 'admin' && tab === 'finance' && local) {
+            const report = page.locator('main .finance-main');
             await expect(page.locator('.acct-support')).toHaveCount(0);
-            const slider=report.getByRole('slider');
-            await expect(slider).toHaveAttribute('max','29');
-            await report.getByRole('button',{name:'下一页',exact:true}).click();
-            await expect(report.getByText('2 / 2',{exact:true})).toBeVisible();
-            await report.getByRole('button',{name:'近 7 天'}).click();
-            await expect(slider).toHaveAttribute('max','6');
-            await expect(report.getByRole('button',{name:'下一页',exact:true})).toHaveCount(0);
-            await report.getByRole('button',{name:'净销售额',exact:true}).click();
+            const slider = report.getByRole('slider');
+            await expect(slider).toHaveAttribute('max', '29');
+            await report.getByRole('button', { name: '下一页', exact: true }).click();
+            await expect(report.getByText('2 / 2', { exact: true })).toBeVisible();
+            await report.getByRole('button', { name: '近 7 天' }).click();
+            await expect(slider).toHaveAttribute('max', '6');
+            await expect(report.getByRole('button', { name: '下一页', exact: true })).toHaveCount(0);
+            await report.getByRole('button', { name: '净销售额', exact: true }).click();
             await expect(slider).toHaveAccessibleName(/净销售额/);
             await slider.press('Home');
             await expect(slider).toHaveValue('0');
             await slider.press('End');
             await expect(slider).toHaveValue('6');
-            const audit=page.waitForResponse(r=>r.url().endsWith('/api/audit/export'));
-            const csv=page.waitForEvent('download');
-            await report.getByRole('button',{name:'导出 CSV 对账单'}).click();
-            assert.equal((await audit).status(),200);
-            const download=await csv;
+            const audit = page.waitForResponse((r) => r.url().endsWith('/api/audit/export'));
+            const csv = page.waitForEvent('download');
+            await report.getByRole('button', { name: '导出 CSV 对账单' }).click();
+            assert.equal((await audit).status(), 200);
+            const download = await csv;
             try {
-              const content=await (await import('node:fs/promises')).readFile(await download.path(),'utf8');
-              const [header,...rows]=content.trim().split('\r\n');
-              assert.equal(header,'"day_utc","orders","sales_cny","tier_income_cny","fee_income_cny","cost_cny","commission_cny","refunds_cny","profit_cny"');
-              assert.equal(rows.length,7);
-              for(const row of rows){
-                const cents=row.split(',').slice(2).map(v=>BigInt(v.replace(/["'.]/g,'')));
-                const [sales,tier,fees,cost,commission,,profit]=cents;
-                assert.equal(profit,sales+tier+fees-cost-commission);
+              const content = await (await import('node:fs/promises')).readFile(
+                await download.path(),
+                'utf8'
+              );
+              const [header, ...rows] = content.trim().split('\r\n');
+              assert.equal(
+                header,
+                '"day_utc","orders","sales_cny","tier_income_cny","fee_income_cny","cost_cny","commission_cny","refunds_cny","profit_cny"'
+              );
+              assert.equal(rows.length, 7);
+              for (const row of rows) {
+                const cents = row
+                  .split(',')
+                  .slice(2)
+                  .map((v) => BigInt(v.replace(/["'.]/g, '')));
+                const [sales, tier, fees, cost, commission, , profit] = cents;
+                assert.equal(profit, sales + tier + fees - cost - commission);
               }
             } finally {
               await download.delete();
             }
-            await report.getByRole('button',{name:'近 30 天'}).click();
-            await expect(slider).toHaveAttribute('max','29');
-            await page.evaluate(()=>window.scrollTo(0,0));
+            await report.getByRole('button', { name: '近 30 天' }).click();
+            await expect(slider).toHaveAttribute('max', '29');
+            await page.evaluate(() => window.scrollTo(0, 0));
           }
           await shot(`${role}-${tab}`);
-          if(role==='admin' && new URL(origin).hostname==='127.0.0.1'){
-            if(tab==='orders'){
-              const trigger=page.locator('main [data-manual-delivery]').first();
-              const saleResponse=page.waitForResponse(r=>r.url().includes('/manage/sales?q='));
+          if (role === 'admin' && new URL(origin).hostname === '127.0.0.1') {
+            if (tab === 'orders') {
+              const trigger = page.locator('main [data-manual-delivery]').first();
+              const saleResponse = page.waitForResponse((r) => r.url().includes('/manage/sales?q='));
               await trigger.click();
-              const saleResult=await saleResponse;
-              assert.equal(saleResult.status(),200);
-              assert.equal((await saleResult.json()).items[0].manualDelivery,'original');
+              const saleResult = await saleResponse;
+              assert.equal(saleResult.status(), 200);
+              assert.equal((await saleResult.json()).items[0].manualDelivery, 'original');
               await shot('admin-manual-open');
-              const panel=page.locator('dialog:modal [data-delivery-panel]');
+              const panel = page.locator('dialog:modal [data-delivery-panel]');
               await expect(panel.locator('textarea')).toHaveCount(0);
               await expect(panel.locator('input')).toBeFocused();
-              const submit=panel.locator('[data-confirm-delivery]');
+              const submit = panel.locator('[data-confirm-delivery]');
               await expect(submit).toBeEnabled();
               await submit.click();
               await expect(confirmAction).toBeVisible();
@@ -666,27 +760,34 @@ export async function classicBrowser(origin) {
               await expect(confirmAction).toHaveCount(0);
               await expect(panel).toBeVisible();
               await submit.click();
-              const response=page.waitForResponse(r=>r.url().endsWith('/api/manage/stock/confirm'));
+              const response = page.waitForResponse((r) => r.url().endsWith('/api/manage/stock/confirm'));
               await confirmAction.click();
-              assert.equal((await response).status(),200);
+              assert.equal((await response).status(), 200);
               await expect(panel).toHaveCount(0);
               await page.keyboard.press('Escape');
               await expect(page.locator('dialog:modal')).toHaveCount(0);
               console.log('普通待领取授权订单人工交付、取消与原权益确认通过');
             }
             const dialogs = {
-              products: [['卡密库','vault']],
-              orders: [['详情 / 处理','order']],
-              categories: [['新增分组','group'],['新增分类','category']],
-              upstreams: [['新增上游货源','upstream']],
-              members: [['流水','transactions'],['余额调账','adjustment'],['改密','password']],
+              products: [['卡密库', 'vault']],
+              orders: [['详情 / 处理', 'order']],
+              categories: [
+                ['新增分组', 'group'],
+                ['新增分类', 'category'],
+              ],
+              upstreams: [['新增上游货源', 'upstream']],
+              members: [
+                ['流水', 'transactions'],
+                ['余额调账', 'adjustment'],
+                ['改密', 'password'],
+              ],
             };
-            for(const [name,key] of dialogs[tab]??[]){
-              const trigger=page.locator('main').getByRole('button',{name,exact:true}).first();
+            for (const [name, key] of dialogs[tab] ?? []) {
+              const trigger = page.locator('main').getByRole('button', { name, exact: true }).first();
               await trigger.focus();
               await trigger.press('Enter');
               await expect(page.locator('dialog:modal')).toHaveCount(1);
-              await shot('admin-modal-'+key);
+              await shot('admin-modal-' + key);
               await page.keyboard.press('Escape');
               await expect(page.locator('dialog:modal')).toHaveCount(0);
               await expect(trigger).toBeFocused();
@@ -699,47 +800,68 @@ export async function classicBrowser(origin) {
               await button.click();
               const panel = page.locator(`[data-panel="${name}"]`);
               await expect(panel).toBeVisible();
-              const primary=page.locator('main [data-primary-panel]');
+              const primary = page.locator('main [data-primary-panel]');
               await expect(primary).toBeHidden();
               await expect(panel.getByText(/^处理中[.…。]*$/)).toHaveCount(0);
-              if(name==='reports') await expect(panel.locator('.report-period button')).toBeEnabled();
+              if (name === 'reports') await expect(panel.locator('.report-period button')).toBeEnabled();
+              if (name === 'reversal') {
+                await expect(panel.getByRole('heading', { name: '已领取订单例外退款' })).toBeVisible();
+                const search = panel.getByRole('button', { name: '查询', exact: true });
+                await expect(search).toBeEnabled();
+                const [response] = await Promise.all([
+                  page.waitForResponse((r) => r.url().endsWith('/api/finance/reversals') && r.ok()),
+                  search.click(),
+                ]);
+                assert.ok(Array.isArray(await response.json()));
+              }
               await page.waitForLoadState('networkidle');
-              const alerts=panel.getByRole('alert');
-              if(name==='reports'){
+              const alerts = panel.getByRole('alert');
+              if (name === 'reports') {
                 // 隔离的新租户尚未执行定时巡检。仍须成功读取报表，不能放过请求错误或账务异常。
                 await expect(panel.locator('table tbody tr').first()).toBeVisible();
-                if(await alerts.count()) await expect(alerts).toHaveText(['巡检结果过期或尚未生成']);
-              }else await expect(alerts).toHaveCount(0);
-              await checkLayout('admin-tool-'+name);
-              if(local && name==='reports'){
-                await panel.getByRole('button',{name:'资金往来',exact:true}).click();
-                await expect(panel.getByRole('columnheader',{name:'渠道收款'})).toBeVisible();
+                if (await alerts.count()) await expect(alerts).toHaveText(['巡检结果过期或尚未生成']);
+              } else await expect(alerts).toHaveCount(0);
+              await checkLayout('admin-tool-' + name);
+              if (local && name === 'reports') {
+                await panel.getByRole('button', { name: '资金往来', exact: true }).click();
+                await expect(panel.getByRole('columnheader', { name: '渠道收款' })).toBeVisible();
                 await expect(panel.locator('tbody tr')).toHaveCount(31);
-                const start=panel.locator('input[type=date]').first();
+                const start = panel.locator('input[type=date]').first();
                 await start.fill('9999-12-31');
                 await expect(alerts).toHaveText(['请选择 1 至 366 天，截止日不得早于起始日。']);
                 await expect(panel.locator('table')).toHaveCount(0);
-                await expect(panel.getByRole('button',{name:'导出 CSV'})).toHaveCount(0);
-                const single=page.waitForResponse(r=>r.url().includes('/api/finance/reports?')&&r.ok());
+                await expect(panel.getByRole('button', { name: '导出 CSV' })).toHaveCount(0);
+                const single = page.waitForResponse(
+                  (r) => r.url().includes('/api/finance/reports?') && r.ok()
+                );
                 await start.fill(await panel.locator('input[type=date]').last().inputValue());
                 await expect(panel.locator('tbody tr')).toHaveCount(2);
                 await expect(panel.getByRole('slider')).toHaveCount(0);
                 // 仅替换当前页面的单日读请求，覆盖亏损、无流水两种绘图边界。
-                const sample=await (await single).json();
-                const endpoint='**/api/finance/reports?*';
-                const fixture=route=>route.fulfill({json:sample});
-                await page.route(endpoint,fixture);
+                const sample = await (await single).json();
+                const endpoint = '**/api/finance/reports?*';
+                const fixture = (route) => route.fulfill({ json: sample });
+                await page.route(endpoint, fixture);
                 try {
-                  for(const amount of ['-123','0']){
-                    for(const entry of [sample.total,...sample.days]){
-                      Object.assign(entry,{sales:'0',cost:amount==='0'?'0':'123',commission:'0',tierIncome:'0',feeIncome:'0',profit:amount});
+                  for (const amount of ['-123', '0']) {
+                    for (const entry of [sample.total, ...sample.days]) {
+                      Object.assign(entry, {
+                        sales: '0',
+                        cost: amount === '0' ? '0' : '123',
+                        commission: '0',
+                        tierIncome: '0',
+                        feeIncome: '0',
+                        profit: amount,
+                      });
                     }
                     await panel.locator('.report-period button').click();
-                    await expect(panel.locator('.finance-lead strong')).toHaveText(amount==='0'?'¥0.00':'¥-1.23');
-                    await expect(panel.locator('.finance-plot rect')).toHaveCount(amount==='0'?0:1);
+                    await expect(panel.locator('.finance-lead strong')).toHaveText(
+                      amount === '0' ? '¥0.00' : '¥-1.23'
+                    );
+                    await expect(panel.locator('.finance-plot rect')).toHaveCount(amount === '0' ? 0 : 1);
                   }
                 } finally {
-                  await page.unroute(endpoint,fixture);
+                  await page.unroute(endpoint, fixture);
                 }
               }
               await button.click();
@@ -808,7 +930,7 @@ export async function classicBrowser(origin) {
     if (local) {
       let pricing = 0;
       const endpoint = '**/api/pricing';
-      const unavailable = route => {
+      const unavailable = (route) => {
         pricing++;
         return route.fulfill({ status: 503, json: { code: 'UNAVAILABLE' } });
       };
@@ -826,7 +948,7 @@ export async function classicBrowser(origin) {
     if (local) {
       const immediate = products.filter((p) => p.instant);
       assert.equal(immediate.length, 2);
-      for (const item of [...immediate,plus]) {
+      for (const item of [...immediate, plus]) {
         await page.goto(origin + '/item/' + item.sku);
         await page.locator('[data-cart-add]').click();
         await expect(page.locator('[data-cart-entry] a').first()).toBeFocused();
@@ -837,20 +959,20 @@ export async function classicBrowser(origin) {
       await expect(group).toContainText('Notion Plus');
       await expect(group).toContainText('YouTube Premium');
       await expect(group).not.toContainText('ChatGPT Plus');
-      const selected=page.locator('[data-cart-sku="' + immediate[0].sku + '"] input[type=checkbox]');
-      const selectAll=page.locator('[data-cart-plan] input[type=checkbox]');
+      const selected = page.locator('[data-cart-sku="' + immediate[0].sku + '"] input[type=checkbox]');
+      const selectAll = page.locator('[data-cart-plan] input[type=checkbox]');
       await selected.uncheck();
-      await expect(selectAll).toHaveJSProperty('indeterminate',true);
+      await expect(selectAll).toHaveJSProperty('indeterminate', true);
       await expect(group).toHaveCount(0);
       await selected.check();
-      await expect(selectAll).toHaveJSProperty('indeterminate',false);
+      await expect(selectAll).toHaveJSProperty('indeterminate', false);
       await expect(selectAll).toBeChecked();
       await expect(group).toHaveCount(1);
-      await expect(group.locator('button').filter({hasText:'USDT'})).toHaveCount(0);
-      await expect(group.locator('button').filter({hasText:'Stripe'})).toHaveCount(1);
-      await page.setViewportSize({width:320,height:800});
+      await expect(group.locator('button').filter({ hasText: 'USDT' })).toHaveCount(0);
+      await expect(group.locator('button').filter({ hasText: 'Stripe' })).toHaveCount(1);
+      await page.setViewportSize({ width: 320, height: 800 });
       await checkLayout('cart-split');
-      await page.setViewportSize({width:1440,height:900});
+      await page.setViewportSize({ width: 1440, height: 900 });
       await page.reload();
       await expect(group).toHaveCount(1);
       await expect(page.locator('[data-cart-sku]')).toHaveCount(3);
@@ -863,19 +985,20 @@ export async function classicBrowser(origin) {
     for (const action of ['refund', 'claim']) {
       await page.goto(origin + link);
       if (action === 'refund') {
-        // 会员资料可能晚于商品表单到达。先确认钱包身份，避免在切换结算上下文时提交游客报价。
-        await expect(page.locator('[data-payment-method="balance"]')).toContainText('50.00');
         const coupon = page.locator('#order-coupon');
         await coupon.fill('BETA1，BETA2');
         await expect(coupon).toHaveValue('BETA1，BETA2');
-        const quoted = code => page.waitForResponse(r =>
-          r.url() === origin + '/api/quote' && r.request().method() === 'POST' &&
-          r.request().postDataJSON().coupon === code);
-        const [first, best] = await Promise.all([quoted('BETA1'), quoted('BETA2'), coupon.press('Enter')]);
-        assert.equal(first.status(), 200);
+        const quoted = page.waitForResponse(
+          (r) => r.url() === origin + '/api/quote' && r.request().method() === 'POST'
+        );
+        await coupon.press('Enter');
+        const best = await quoted;
+        assert.deepEqual(best.request().postDataJSON().coupons, ['BETA1', 'BETA2']);
         assert.equal(best.status(), 200);
-        assert.equal((await first.json()).price, '3840');
-        assert.equal((await best.json()).price, '3790');
+        const result = await best.json();
+        assert.equal(result.selected, 'BETA2');
+        assert.deepEqual(result.alternatives, [{ code: 'BETA1', reason: 'lower' }]);
+        assert.equal(result.price, '3790');
         await expect(page.locator('main')).toContainText('37.90');
       }
       await page.locator('[data-payment-method="balance"]').click();
@@ -950,27 +1073,32 @@ export async function classicBrowser(origin) {
       await expect(mixed).toHaveAttribute('data-wallet-part', '11.1');
       await mixed.check();
       const [reserved, tender] = await Promise.all([
-        page.waitForResponse(r => r.url().endsWith('/api/checkout') && r.request().method()==='POST'),
-        page.waitForResponse(r => r.url().endsWith('/payments') && r.request().method()==='POST'),
+        page.waitForResponse((r) => r.url().endsWith('/api/checkout') && r.request().method() === 'POST'),
+        page.waitForResponse((r) => r.url().endsWith('/payments') && r.request().method() === 'POST'),
         page.locator('main button[type=submit]').last().click(),
       ]);
-      assert.equal(tender.status(),200);
-      assert.equal(BigInt((await tender.json()).cents)+1110n,BigInt((await reserved.json()).expectedCents));
+      assert.equal(tender.status(), 200);
+      assert.equal(
+        BigInt((await tender.json()).cents) + 1110n,
+        BigInt((await reserved.json()).expectedCents)
+      );
       await expect(memberCashier.locator('img')).toBeVisible();
       await checkLayout('member-mixed');
-      const [mixedPaid]=await Promise.all([
-        page.waitForResponse(r=>r.url().startsWith(origin+'/api/demo/pay/')&&r.request().method()==='POST'),
+      const [mixedPaid] = await Promise.all([
+        page.waitForResponse(
+          (r) => r.url().startsWith(origin + '/api/demo/pay/') && r.request().method() === 'POST'
+        ),
         memberCashier.locator('[data-sim="pay"]').click(),
       ]);
-      assert.equal(mixedPaid.status(),200);
+      assert.equal(mixedPaid.status(), 200);
       await expect(memberCashier).toHaveCount(0);
       const [after] = await Promise.all([
-        page.waitForResponse(r=>r.url().endsWith('/api/finance/overview')),
-        page.goto(origin+'/account'),
+        page.waitForResponse((r) => r.url().endsWith('/api/finance/overview')),
+        page.goto(origin + '/account'),
       ]);
-      const result=await after.json();
-      assert.equal(result.wallet,'0');
-      assert.equal(result.counts.total,updated.counts.total+1);
+      const result = await after.json();
+      assert.equal(result.wallet, '0');
+      assert.equal(result.counts.total, updated.counts.total + 1);
       console.log('钱包补差金额、渠道实收与单次成交通过');
     }
     await visit('/account/affiliate', 'affiliate');
@@ -1054,8 +1182,8 @@ export async function classicBrowser(origin) {
       'sso/callback',
     ]) {
       await visit(`/${path}`, path.replace('/', '-'));
-      if(local && path==='2fa'){
-        const trigger = page.getByRole('button',{name:'批量导入',exact:true}).first();
+      if (local && path === '2fa') {
+        const trigger = page.getByRole('button', { name: '批量导入', exact: true }).first();
         await trigger.click();
         await expect(page.locator('dialog:modal')).toHaveCount(1);
         await shot('totp-import');
@@ -1065,7 +1193,7 @@ export async function classicBrowser(origin) {
       }
       if (path === 'account/security') await expect(page.locator('[data-current-session]')).toHaveCount(1);
     }
-    if(local)console.log('页面及浮层巡检',checked.size);
+    if (local) console.log('页面及浮层巡检', checked.size);
     assert.deepEqual(errors, []);
     console.log('原版入口、五种身份、余额下单、退款重购领取及路由加载检查通过');
   } finally {
