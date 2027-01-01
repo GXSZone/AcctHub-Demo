@@ -28,10 +28,13 @@ export async function prepareBacklog(admin, uri) {
   const pool = database(new URL('/' + dayName(new Date()), url).href),
     db = tenantDatabase(drizzle(pool));
   const previous = process.env.STORE_PAYMENT_FEES;
+  const fees = JSON.stringify([{ provider: 'alipay', tenant, merchant: tenant, bps: 0, version: 1 }]);
+  const restore = () => {
+    if (previous === undefined) delete process.env.STORE_PAYMENT_FEES;
+    else process.env.STORE_PAYMENT_FEES = previous;
+  };
   try {
-    process.env.STORE_PAYMENT_FEES = JSON.stringify([
-      { provider: 'alipay', tenant, merchant: tenant, bps: 0, version: 1 },
-    ]);
+    process.env.STORE_PAYMENT_FEES = fees;
     await admin`insert into tenants(tenant,slug) values(${tenant},${tenant})`;
     await admin`insert into accounts(tenant,buyer,role,email,password_hash) values
    (${tenant},${buyer},'member','buyer@example.invalid','-'),(${tenant},${stranded.buyer},'member','stranded@example.invalid','-'),(${tenant},${owner.buyer},'admin','owner@example.invalid','-')`;
@@ -110,20 +113,32 @@ export async function prepareBacklog(admin, uri) {
             restarted
           );
         assert.equal((await pay(never.requestId, expiredToken)).status, 409);
-        for (let n = 0; n < 2; n++) assert.equal((await pay(unissued.requestId, token)).status, 200);
+        // 重启漏配合同必须停收，仍保留原尝试。补回原合同时无需重复预留。
+        try {
+          process.env.STORE_PAYMENT_FEES = '[]';
+          const denied = await pay(unissued.requestId, token);
+          assert.equal(denied.status, 409);
+          assert.equal((await denied.json()).code, 'FEE_UNAVAILABLE');
+          const [held] = await admin`select state,issued_at from checkout_payments
+            where tenant=${tenant} and request_id=${unissued.requestId}`;
+          assert.deepEqual(held, { state: 'pending', issued_at: null });
+          process.env.STORE_PAYMENT_FEES = fees;
+          for (let n = 0; n < 2; n++) assert.equal((await pay(unissued.requestId, token)).status, 200);
+        } finally {
+          restore();
+        }
         const [resumed] =
           await admin`select p.state,count(o.id)::int as orders from checkout_payments p join purchases o
      on (o.tenant,o.buyer,o.request_id)=(p.tenant,p.buyer,p.checkout_id)
      where p.tenant=${tenant} and p.request_id=${unissued.requestId} group by p.state`;
         assert.deepEqual(resumed, { state: 'applied', orders: 1 });
         console.log(
-          '任务重启后原编号核对过期预留、流团退回、发货审核和迟到款原退通过，未登记渠道的尝试可按原号续付'
+          '任务重启后原编号核对过期预留、流团退回、发货审核和迟到款原退通过，缺少费率时停收，恢复合同后原号续付仅成交一次'
         );
       };
     });
   } finally {
-    if (previous === undefined) delete process.env.STORE_PAYMENT_FEES;
-    else process.env.STORE_PAYMENT_FEES = previous;
+    restore();
     await pool.end();
   }
 }
