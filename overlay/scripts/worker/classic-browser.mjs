@@ -43,7 +43,7 @@ async function weakNetwork(browser, origin) {
     await page.getByText('选择方案与规格', { exact: true }).first().waitFor({ timeout: 15000 });
     const detail = Date.now() - start - ready;
     console.log('弱网冷启动商品可见与详情可操作毫秒', ready, detail);
-    assert.ok(ready < 15000 && detail < 8000, '弱网商品加载超出预算');
+    assert.ok(ready < 5000 && detail < 4500, '弱网商品加载超出预算');
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
@@ -60,6 +60,8 @@ async function initialDirectory(browser, origin) {
     await baseExpect(rows).toHaveCount(products.filter((item) => item.featured).length);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await baseExpect(rows).toHaveCount(products.filter((item) => item.featured).length);
+    const stale = page.getByRole('alert').filter({ hasText: '暂时无法核实库存和价格' });
+    await baseExpect(stale).toBeVisible({ timeout: 10000 });
     await page.unroute('**/api/storefront?*');
     await page.route('**/api/storefront?*', (route) =>
       route.fulfill({
@@ -77,6 +79,7 @@ async function initialDirectory(browser, origin) {
     );
     await page.reload({ waitUntil: 'domcontentloaded' });
     await baseExpect(rows).toHaveCount(1, { timeout: 15000 });
+    await baseExpect(stale).toHaveCount(0);
     await baseExpect(rows.first()).toContainText(products[0].title);
     await page.unroute('**/api/storefront?*');
     await page.evaluate(() => sessionStorage.setItem('accthub.store.session', '0'.repeat(64)));

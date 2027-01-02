@@ -21,7 +21,10 @@ try {
   const stamp = 'accthub.demo.receipts.day';
   const today = new Date().toISOString().slice(0, 10);
   const previous = localStorage.getItem(stamp);
-  if (previous && previous !== today) localStorage.removeItem('accthub.guest.receipts.v1');
+  if (previous && previous !== today) {
+    for (const name of Object.keys(localStorage))
+      if (name.startsWith('accthub.guest.receipt.')) localStorage.removeItem(name);
+  }
   localStorage.setItem(stamp, today);
 } catch {
   /* 禁用存储时仍可访问公开目录。 */

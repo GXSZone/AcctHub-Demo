@@ -73,6 +73,7 @@ services:
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
       - ./public:/srv:ro
+      - ${PREVIOUS_PUBLIC:-./public}:/previous:ro
     networks:
       app: {}
       ingress:

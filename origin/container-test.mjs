@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { readFileSync, readdirSync, writeFileSync, unlinkSync } from 'node:fs';
+import { mkdirSync, rmdirSync, readFileSync, readdirSync, writeFileSync, unlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { validate } from './manifest.mjs';
@@ -13,7 +13,9 @@ const { source, build, local } = JSON.parse(readFileSync(root + '/revision.json'
 const sha = validate(root, source, build, local);
 const token = () => randomBytes(32).toString('hex');
 const id = 'accthub-check-' + token().slice(0, 12);
+const previous = resolve('.build/' + id);
 const env = {
+  PREVIOUS_PUBLIC: previous,
   ...process.env,
   ORIGIN_NETWORK: id,
   ORIGIN_ALIAS: id,
@@ -43,6 +45,10 @@ globalThis.caches = {
 };
 let created = false;
 try {
+  mkdirSync(previous);
+  mkdirSync(previous + '/assets');
+  writeFileSync(previous + '/assets/older-abcdefgh.js', '/* 旧分块 */');
+  writeFileSync(previous + '/assets/older.js', '/* 无摘要 */');
   writeFileSync(override, 'services:\n  storefront:\n    ports: ["127.0.0.1::8080"]\n', { flag: 'wx' });
   writeFileSync(invalid, '-- 验证迁移摘要不符时拒绝启动\n', { flag: 'wx' });
   run('network', 'create', id);
@@ -144,6 +150,8 @@ try {
     assert.equal(res.status, 200);
     assert.ok((await res.arrayBuffer()).byteLength > 1024);
   }
+  assert.equal(await (await request('/assets/older-abcdefgh.js')).text(), '/* 旧分块 */');
+  assert.equal((await request('/assets/older.js')).status, 404);
   assert.equal((await request('/assets/not-found-abcdefgh.js')).status, 404);
   const login = await request('/api/demo/login', { seed, role: 'member' });
   assert.equal(login.status, 200);
@@ -215,10 +223,17 @@ try {
     compose('down', '-v', '--remove-orphans');
     run('network', 'rm', id);
   }
-  for (const file of [override, invalid])
+  for (const file of [
+    override,
+    invalid,
+    previous + '/assets/older-abcdefgh.js',
+    previous + '/assets/older.js',
+  ])
     try {
       unlinkSync(file);
     } catch (err) {
       if (err.code !== 'ENOENT') throw err;
     }
+  rmdirSync(previous + '/assets');
+  rmdirSync(previous);
 }
