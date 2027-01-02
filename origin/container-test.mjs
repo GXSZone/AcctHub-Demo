@@ -54,6 +54,43 @@ try {
   run('network', 'create', id);
   created = true;
   console.log('隔离部署候选', id, sha);
+  // 一次性容器内模拟受限配置和上版资源，外部只读挂载当前候选。
+  run(
+    'run',
+    '--rm',
+    '--network',
+    'none',
+    '--memory',
+    '128m',
+    '-v',
+    root + ':/candidate:ro',
+    'node:24.19.0-bookworm-slim',
+    'sh',
+    '-ec',
+    `
+  project=accthub-${build.slice(0, 10)}
+  mkdir -m700 /opt/accthub-config
+  mkdir /opt/$project /opt/accthub-0000000000
+  cd /opt/$project
+  for f in /candidate/*; do ln -s "$f" .; done
+  umask 077
+  old=/opt/accthub-0000000000
+  mkdir "$old/public"
+  echo test > "$old/public/index.html"
+  printf '{"local":false,"build":"%040d"}' 0 > "$old/revision.json"
+  (cd "$old";sha256sum revision.json public/index.html > SHA256SUMS)
+  prior=$(sha256sum "$old/SHA256SUMS"|cut -d' ' -f1)
+  for name in "$project" accthub-0000000000; do
+    file=/opt/accthub-config/$name.env
+    printf 'DB_ADMIN=%064d\\nDB_RUNTIME=%064d\\nEDGE_KEY=%064d\\nORIGIN_ALIAS=accthub-shop-%s\\nORIGIN_NETWORK=accthub-demo_ingress\\nPREVIOUS_PUBLIC=%s/public\\n' 1 2 3 "\${name#accthub-}" "$old" > "$file"
+    ln -s "$file" /opt/$name/.env
+  done
+  sh preflight.sh ${sha} "$prior" accthub-0000000000
+  echo changed >> "$old/public/index.html"
+  if sh preflight.sh ${sha} "$prior" accthub-0000000000; then exit 1; fi
+  `
+  );
+
   compose('up', '-d', '--wait', '--wait-timeout', '135');
   const published = compose('port', 'storefront', '8080');
   assert.match(published, /^127\.0\.0\.1:\d+$/);

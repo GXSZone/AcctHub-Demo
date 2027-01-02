@@ -14,7 +14,7 @@ import { directory } from '../../apps/web/classic/src/api/platform';
 import { queryClient } from '../../apps/web/classic/src/app/query-client';
 import { queryKeys } from '../../apps/web/classic/src/queries/query-keys';
 import { products, welcome } from './products';
-import { enter, initialCatalog, scenarioContext } from './site/scenario';
+import { enter, initialCatalog, scenarioContext, receiptScope } from './site/scenario';
 
 // 仅清理体验站前一天的临时查单凭据。
 try {
@@ -23,7 +23,11 @@ try {
   const previous = localStorage.getItem(stamp);
   if (previous && previous !== today) {
     for (const name of Object.keys(localStorage))
-      if (name.startsWith('accthub.guest.receipt.')) localStorage.removeItem(name);
+      if (
+        name.startsWith('accthub.guest.receipt.') &&
+        !name.startsWith('accthub.guest.receipt.' + today + '.')
+      )
+        localStorage.removeItem(name);
   }
   localStorage.setItem(stamp, today);
 } catch {
@@ -76,6 +80,7 @@ const history = z.object({ paid: z.array(z.string()) });
 const providers = ['Stripe', 'Alipay', 'Epay', 'USDT'] as const;
 let initial: ReturnType<typeof directory> | undefined;
 installHost({
+  receiptScope,
   initialDirectory() {
     if (location.pathname !== '/' || !initialCatalog()) return;
     return (initial ??= directory(products, 'AcctHub', welcome));

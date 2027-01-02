@@ -15,6 +15,7 @@ try {
     'api.mjs',
     'compose.yaml',
     'nginx.conf',
+    'preflight.sh',
     'scripts/migrate.mjs',
     'scripts/daily.mjs',
     'packages/database/001-first.sql',

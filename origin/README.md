@@ -35,3 +35,14 @@ pnpm run deploy:origin
 ## 直连排查
 
 执行 `node origin/diagnose.mjs preview` 或 `node origin/diagnose.mjs public`，按顺序读取首页、就绪接口和首页。每次独立 HTTPS 连接，使用系统解析，不复用应用层代理，不忽略证书错误。系统透明代理与运营商线路仍可能影响结果。每行给出当前阶段和从开始计的累计毫秒，非 200 或超时返回非零退出码。headers 表示响应头到达，不能当作商品可见时间。DNS、TCP 或 TLS 失败时请求尚未到达应用，不能用缓存命中或异地 CI 掩盖。保留免费域名无法保证所有网络可用；离线演练请使用[本地验证](../docs/demo.md)或主仓的 Docker 部署。
+
+### 上线前检查
+
+在 /opt/accthub-演示提交前十位 版本目录中先用本地记录的传输摘要校验压缩包，再校验 SHA256SUMS 及全部文件。不要执行未经核对的脚本。新版本的 .env 链接到 /opt/accthub-config/项目名.env，严格使用六行 DB_ADMIN、DB_RUNTIME、EDGE_KEY、ORIGIN_ALIAS、ORIGIN_NETWORK、PREVIOUS_PUBLIC。旧配置也必须独立保管。使用当前环境对应的原项目名，不能从旧发布目录名猜测。
+
+```bash
+sh preflight.sh "$NEW_MANIFEST" "$PREVIOUS_MANIFEST" "$PREVIOUS_PROJECT"
+docker-compose -p "$NEW_PROJECT" config -q
+```
+
+两个摘要均为本地可信记录中的 SHA256SUMS 文件摘要。检查不通过时禁止切换。检查只读，不会停止服务。保留现役隧道、上版静态目录和数据库卷，先预览再公开。预览和公开均要比对就绪接口、实际提交、缓存和角色交易。公开复验通过后只停止经核实无流量的历史项目服务。

@@ -14,7 +14,7 @@ function files(root, rel = '') {
     }
     if (
       !entry.isFile() ||
-      !/^(?:public\/(?!\.)[\w./-]+|api\.mjs|revision\.json|compose\.yaml|nginx\.conf|scripts\/(?:daily|migrate)\.mjs|packages\/database\/\d{3}-[a-z-]+\.sql)$/.test(
+      !/^(?:public\/(?!\.)[\w./-]+|api\.mjs|revision\.json|compose\.yaml|nginx\.conf|preflight\.sh|scripts\/(?:daily|migrate)\.mjs|packages\/database\/\d{3}-[a-z-]+\.sql)$/.test(
         name
       )
     )
@@ -34,6 +34,7 @@ export function seal(root) {
     'revision.json',
     'compose.yaml',
     'nginx.conf',
+    'preflight.sh',
     'public/index.html',
   ]) {
     if (!lstatSync(join(root, f)).isFile()) throw new Error('缺少发布文件 ' + f);

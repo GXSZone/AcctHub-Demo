@@ -38,7 +38,7 @@ if (existsSync(out)) {
   rmSync(out, { recursive: true });
 }
 mkdirSync(out + '/packages/database', { recursive: true });
-for (const f of ['nginx.conf', 'compose.yaml']) copyFileSync('origin/' + f, out + '/' + f);
+for (const f of ['nginx.conf', 'compose.yaml', 'preflight.sh']) copyFileSync('origin/' + f, out + '/' + f);
 for (const f of ['api.mjs', 'revision.json']) copyFileSync('.build/node/' + f, out + '/' + f);
 cpSync('.build/node/scripts', out + '/scripts', { recursive: true });
 cpSync('.build/scripts/worker/dist', out + '/public', { recursive: true });

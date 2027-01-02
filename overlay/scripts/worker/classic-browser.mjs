@@ -376,7 +376,7 @@ export async function classicBrowser(origin) {
       '首页不能请求外部资源'
     );
     const entryScripts = startup.filter((r) => r.type === 'script');
-    assert.ok(entryScripts.length <= 6, '首屏脚本分片过多');
+    assert.ok(entryScripts.length <= 4, '首屏脚本分片过多');
     for (const { url } of entryScripts)
       assert.doesNotMatch(
         url.pathname,
@@ -556,6 +556,37 @@ export async function classicBrowser(origin) {
       await expect(button).toBeVisible();
       assert.equal(await page.evaluate(() => sessionStorage.getItem('accthub.store.session')), null);
       await shot('guest-orders');
+      if (local) {
+        const box = page.locator('dialog[open][aria-labelledby="acct-confirm-title"]');
+        for (const width of [1440, 320]) {
+          const original = page.viewportSize();
+          await page.setViewportSize({ width, height: 900 });
+          try {
+            let reference;
+            const times = [];
+            for (let repeat = 0; repeat < 3; repeat++) {
+              const start = performance.now();
+              await button.click();
+              await expect(confirmAction).toBeVisible();
+              times.push(Math.round(performance.now() - start));
+              await page.mouse.move(0, 0);
+              await page.evaluate(() => document.fonts.ready.then(() => true));
+              const image = await box.screenshot({ animations: 'disabled', caret: 'hide' });
+              if (reference)
+                assert.ok(reference.equals(image), action + ' 确认框重复打开后画面变化 ' + width);
+              reference = image;
+              await page.keyboard.press('Escape');
+              await expect(box).toHaveCount(0);
+              await expect(button).toBeEnabled();
+            }
+            times.sort((a, b) => a - b);
+            console.log('确认框重复渲染一致，点击至可见毫秒', action, width, times);
+            assert.ok(times[1] < 650 && times[2] < 2000, '确认框响应超出预算');
+          } finally {
+            await page.setViewportSize(original);
+          }
+        }
+      }
       await button.click();
       await expect(confirmAction).toBeVisible();
       await checkLayout('confirm-' + action);
@@ -1211,9 +1242,20 @@ export async function classicBrowser(origin) {
     await page.locator('#acct-main-content details.demo-banner > summary:visible').click();
 
     const revoked = page.waitForResponse((r) => r.url().endsWith('/api/auth/logout'));
+    const beforeReset = await page.evaluate(() => sessionStorage.getItem('accthub.demo.receipt-scope'));
     await page.click('#demo-reset');
     await confirmAction.click();
     assert.equal((await revoked).status(), 200);
+    if (beforeReset)
+      assert.ok(
+        await page.evaluate(
+          (scope) =>
+            sessionStorage.getItem('accthub.demo.receipt-scope') !== scope &&
+            !Object.keys(localStorage).some((k) => k.startsWith('accthub.guest.receipt.' + scope)),
+          beforeReset
+        ),
+        '重置后仍存在本场景查单凭据'
+      );
     await page
       .getByRole('button', { name: /登录.*注册/ })
       .first()

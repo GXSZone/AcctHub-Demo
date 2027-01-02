@@ -2,7 +2,7 @@ import { openConfirm } from '../../../apps/web/classic/src/components/ConfirmDia
 import { useIsFetching, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { api } from '../../../apps/web/shop';
-import { setAuthToken } from '../../../apps/web/classic/src/api/http';
+import { getAuthToken, setAuthToken } from '../../../apps/web/classic/src/api/http';
 import { leave } from '../../../apps/web/classic/src/api/platform';
 import { type Branch, chooseShop, enter, resetScenario, roles, type Role } from './scenario';
 import './demo.css';
@@ -275,6 +275,7 @@ function SwitchAccount({ lang, session, exit }: { lang: string; session: string;
       const token = guest ? null : await enter(role);
       if (guest) chooseShop(role === 'guest' ? undefined : role);
       await leave(session).catch(() => undefined);
+      if (getAuthToken() !== session) return;
       setAuthToken(token);
       location.replace(role === 'admin' ? '/admin' : role === 'agent' || role === 'agentB' ? '/agent' : '/');
     },
@@ -282,6 +283,7 @@ function SwitchAccount({ lang, session, exit }: { lang: string; session: string;
   if (!session) return null;
   async function reset() {
     if (!(await openConfirm({ title: w[6], description: w[7], confirmLabel: w[6] }))) return;
+    if (getAuthToken() !== session) return;
     resetScenario();
     exit();
     if (session)

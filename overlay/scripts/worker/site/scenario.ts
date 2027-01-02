@@ -16,7 +16,10 @@ export function scenarioContext(path: string) {
   const seed = scenarioSeed();
   try {
     // 进入交易或登录后，后续访问只读取该场景的实际库存与展示配置。
-    if (path === '/demo/login' || path.startsWith('/guest/') && !path.startsWith('/guest/policy') && !path.startsWith('/guest/form'))
+    if (
+      path === '/demo/login' ||
+      (path.startsWith('/guest/') && !path.startsWith('/guest/policy') && !path.startsWith('/guest/form'))
+    )
       sessionStorage.removeItem(previewKey);
     const selected = sessionStorage.getItem(shopKey);
     const day = new Date().toISOString().slice(0, 10);
@@ -54,11 +57,28 @@ export function initialCatalog() {
   }
 }
 
+const scopeKey = 'accthub.demo.receipt-scope';
+export function receiptScope() {
+  const day = new Date().toISOString().slice(0, 10);
+  const prior = sessionStorage.getItem(scopeKey);
+  if (prior?.startsWith(day + '.')) return prior;
+  const next = day + '.' + crypto.randomUUID() + '.';
+  sessionStorage.setItem(scopeKey, next);
+  return next;
+}
+
 export function resetScenario() {
   fallback = undefined;
   try {
+    const prefix = 'accthub.guest.receipt.' + receiptScope();
+    sessionStorage.removeItem(scopeKey);
     sessionStorage.removeItem(key);
+    sessionStorage.removeItem(previewKey);
     chooseShop();
+    for (const k of Object.keys(sessionStorage))
+      if (k.startsWith('accthub.checkout.') || k.startsWith('accthub.demo.tender.'))
+        sessionStorage.removeItem(k);
+    for (const k of Object.keys(localStorage)) if (k.startsWith(prefix)) localStorage.removeItem(k);
   } catch {
     // 禁用会话存储时仅清空内存中的场景。
   }
