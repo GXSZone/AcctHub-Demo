@@ -4,7 +4,6 @@ import { labels } from './labels';
  */
 
 import { Loader2, QrCode, ShieldAlert, X } from 'lucide-react';
-import QRCode from 'qrcode';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import { useDisplayCurrency } from '../lib/currency';
@@ -159,7 +158,9 @@ export function DemoCashierModal({
     }
     let cancelled = false;
     const uri = JSON.stringify({ demo: true, channel, amount, quantity, attempt });
-    void QRCode.toDataURL(uri, { width: 210, margin: 1 })
+    setQrDataUrl('');
+    void import('qrcode')
+      .then(({ default: QRCode }) => QRCode.toDataURL(uri, { width: 210, margin: 1 }))
       .then((url) => {
         if (!cancelled) setQrDataUrl(url);
       })
