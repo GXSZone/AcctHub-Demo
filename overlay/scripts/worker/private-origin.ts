@@ -8,7 +8,7 @@ export const pageHeaders = {
   'X-Robots-Tag': 'noindex',
   'Referrer-Policy': 'no-referrer',
   'Content-Security-Policy':
-    "default-src 'self'; script-src 'self' 'sha256-91+l1OT8cQ9fLSdin51VwyQonLlMAcdrl/AsI9Ta/hw='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "default-src 'self'; script-src 'self' 'sha256-cF9Y3G64pqm2LX9d/j1va1+bFRCyZ+LP5RNAR2daCaI='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
 };
 const types: Record<string, RegExp> = {
   js: /^(?:application|text)\/javascript(?:;|$)/i,
