@@ -3,6 +3,43 @@ import { resolve } from 'node:path';
 import { chromium, expect as baseExpect } from '@playwright/test';
 import { products } from './products.ts';
 
+// 同一 Chromium 重绘圆角时会有少量 8 位色通道取整差异。尺寸、显著色差与变化范围独立核对。
+async function comparePixels(page, first, next, label) {
+  if (first.equals(next)) return;
+  const result = await page.evaluate(
+    async (buffers) => {
+      const frames = [];
+      for (const data of buffers) {
+        const image = await createImageBitmap(
+          new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'image/png' })
+        );
+        const { width, height } = image;
+        const ctx = new OffscreenCanvas(width, height).getContext('2d');
+        ctx.drawImage(image, 0, 0);
+        image.close();
+        frames.push({ width, height, pixels: ctx.getImageData(0, 0, width, height).data });
+      }
+      const [a, b] = frames;
+      if (a.width !== b.width || a.height !== b.height) throw new Error('确认框尺寸变化');
+      let changed = 0,
+        max = 0;
+      for (let i = 0; i < a.pixels.length; i += 4) {
+        let delta = 0;
+        for (let k = i; k < i + 4; k++) delta = Math.max(delta, Math.abs(a.pixels[k] - b.pixels[k]));
+        if (delta) changed++;
+        max = Math.max(delta, max);
+      }
+      return { changed, max, total: a.width * a.height };
+    },
+    [first.toString('base64'), next.toString('base64')]
+  );
+  console.log('重复绘制像素差异', label, result);
+  assert.ok(
+    result.max <= 2 && result.changed <= result.total * 0.0025,
+    label + ' 确认框画面变化超过像素预算'
+  );
+}
+
 async function weakNetwork(browser, origin) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   try {
@@ -580,9 +617,8 @@ export async function classicBrowser(origin) {
                 await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
               });
               const image = await box.screenshot({ caret: 'hide' });
-              if (reference)
-                assert.ok(reference.equals(image), action + ' 确认框重复打开后画面变化 ' + width);
-              reference = image;
+              if (reference) await comparePixels(page, reference, image, action + ' ' + width);
+              else reference = image;
               await page.keyboard.press('Escape');
               await expect(box).toHaveCount(0);
               await expect(button).toBeEnabled();
