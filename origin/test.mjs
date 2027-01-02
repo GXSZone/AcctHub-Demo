@@ -80,6 +80,30 @@ for (const state of ['MISS', 'HIT']) {
   assert.doesNotMatch(home.headers.get('content-security-policy'), /googleapis|gstatic/);
 }
 assert.equal((await load('/?shop=other')).headers.get('X-AcctHub-Cache'), 'HIT');
+const before = reads;
+for (const path of [
+  '/cart',
+  '/item/sku?shop=other',
+  '/2fa',
+  '/help',
+  '/legal/terms',
+  '/docs',
+  '/orders',
+  '/admin',
+  '/agent',
+  '/account',
+  '/account/orders',
+  '/oauth/callback',
+  '/sso/callback',
+  '/setup',
+]) {
+  const hit = await load(path);
+  assert.equal(hit.headers.get('x-accthub-cache'), 'HIT');
+  assert.equal(hit.headers.get('cache-control'), 'no-store');
+}
+assert.equal(reads, before);
+for (const path of ['/admin.js', '/unknown', '/orders/extra', '/api/orders'])
+  assert.equal((await load(path)).headers.get('x-accthub-cache'), null);
 env.DEMO_BUILD = 'next';
 assert.equal((await load('/')).headers.get('X-AcctHub-Cache'), 'MISS');
 env.DEMO_BUILD = 'site';

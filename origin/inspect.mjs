@@ -25,7 +25,11 @@ async function get(path, cache) {
   assert.equal(r.headers.has('set-cookie'), false);
   const body = Buffer.from(await r.arrayBuffer());
   if (local && path !== '/readyz') {
-    const original = readFileSync(candidate + '/public' + (path === '/' ? '/index.html' : path));
+    const original = readFileSync(
+      candidate +
+        '/public' +
+        (path.startsWith('/assets/') || path === '/fonts-OFL.txt' ? path : '/index.html')
+    );
     assert.equal(hash(body), hash(original), '线上资源与候选不符 ' + path);
   }
   if (path.endsWith('.woff2')) {
@@ -67,6 +71,8 @@ async function cached(path, policy) {
 }
 const text = await cached('/', /no-store/);
 assert.doesNotMatch(text, /googleapis|gstatic|theme-preload\.js/);
+for (const route of ['/orders', '/account/orders', '/admin', '/agent'])
+  assert.equal(await cached(route, /no-store/), text, '页面外壳与首页版本不一致');
 const assets = new Set(
   [...text.matchAll(/(?:src|href)="(\/assets\/[\w.-]+\.(?:js|css))"/g)].map((entry) => entry[1])
 );

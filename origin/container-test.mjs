@@ -119,6 +119,12 @@ try {
   assert.equal(repeated.headers.get('x-accthub-cache'), 'HIT');
   assert.equal(repeated.headers.get('cache-control'), 'no-store');
   assert.equal(await repeated.text(), html);
+  for (const route of ['/orders', '/admin', '/account/orders', '/item/one?shop=other']) {
+    const shell = await request(route);
+    assert.equal(shell.headers.get('x-accthub-cache'), 'HIT');
+    assert.equal(shell.headers.get('cache-control'), 'no-store');
+    assert.equal(await shell.text(), html);
+  }
   const css = html.match(/href="(\/assets\/[\w.-]+\.css)"/)?.[1];
   assert.ok(css);
   const font = (await (await request(css)).text()).match(/\/assets\/notosanssc-home-[\w-]+\.woff2/)?.[0];

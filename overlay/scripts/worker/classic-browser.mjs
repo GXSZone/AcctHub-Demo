@@ -38,6 +38,7 @@ async function weakNetwork(browser, origin) {
     const ready = Date.now() - start;
     await baseExpect.poll(() => catalogs).toBe(1);
     assert.deepEqual(extra, []);
+    assert.equal(await page.locator('link[as="font"][rel="preload"]').count(), 0);
     await item.click();
     await page.getByText('选择方案与规格', { exact: true }).first().waitFor({ timeout: 15000 });
     const detail = Date.now() - start - ready;
@@ -341,8 +342,30 @@ export async function classicBrowser(origin) {
       await shot(label);
       console.log(label);
     };
+    await page.addInitScript(() => {
+      if (location.pathname !== '/') return;
+      const measured = () => {
+        if (!document.querySelector('.acct-catalog-row')?.getBoundingClientRect().height)
+          return requestAnimationFrame(measured);
+        performance.mark('catalog-visible');
+        document.fonts.ready.then(() => performance.mark('catalog-fonts'));
+      };
+      requestAnimationFrame(measured);
+    });
     await visit('/', 'storefront');
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const measurements = await page.evaluate(() => {
+      const nav = performance.getEntriesByType('navigation')[0];
+      const time = (key) => Math.round(performance.getEntriesByName(key)[0]?.startTime ?? 0);
+      return {
+        ttfb: Math.round(nav.responseStart),
+        load: Math.round(nav.loadEventEnd),
+        goods: time('catalog-visible'),
+        fonts: time('catalog-fonts'),
+      };
+    });
+    assert.ok(measurements.goods > 0 && measurements.fonts >= measurements.goods);
+    console.log('商城首屏毫秒', JSON.stringify(measurements));
     page.off('request', recordHome);
     const startup = homeRequests.filter((r) => r.url.protocol === 'https:' || r.url.protocol === 'http:');
     assert.ok(
@@ -620,7 +643,7 @@ export async function classicBrowser(origin) {
       assert.equal(await page.evaluate(() => sessionStorage.getItem('accthub.demo.seed')), scene);
       if (role === 'agentB') {
         await expect(page.locator('main')).toContainText('提现记录');
-        await page.click('.demo-banner summary');
+        await page.locator('#acct-main-content details.demo-banner > summary:visible').click();
         await expect(page.locator('#guest-store-b')).toBeVisible();
         const network = page.locator('.demo-cashier details');
         await network.locator('summary').click();
@@ -1153,7 +1176,7 @@ export async function classicBrowser(origin) {
     await expect(page.locator('dialog[open]')).toContainText('20.00');
     await shot('recharge-success');
     await page.goto(origin);
-    await page.click('.demo-banner summary');
+    await page.locator('#acct-main-content details.demo-banner > summary:visible').click();
     await page.click('#demo-Stripe');
     await expect(page.locator('#demo-Stripe')).toContainText('已到账');
     await page.click('#demo-voucher');
@@ -1182,7 +1205,7 @@ export async function classicBrowser(origin) {
       assert.equal((await pending).status(), 200);
       await page.waitForLoadState('networkidle');
     }
-    await page.click('.demo-banner summary');
+    await page.locator('#acct-main-content details.demo-banner > summary:visible').click();
 
     const revoked = page.waitForResponse((r) => r.url().endsWith('/api/auth/logout'));
     await page.click('#demo-reset');

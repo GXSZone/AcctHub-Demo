@@ -2,13 +2,13 @@ import api, { upstreamHost } from './edge.ts';
 
 type Env = Parameters<typeof api.fetch>[1] & { ORIGIN: { fetch(request: Request): Promise<Response> } };
 
-// 只允许首帧前恢复配色与语言的固定脚本。装配时逐字节核对摘要。
+// 只允许首帧前恢复配色与语言、预载字体和当前路由的固定脚本。装配时逐字节核对摘要。
 export const pageHeaders = {
   'X-Content-Type-Options': 'nosniff',
   'X-Robots-Tag': 'noindex',
   'Referrer-Policy': 'no-referrer',
   'Content-Security-Policy':
-    "default-src 'self'; script-src 'self' 'sha256-skDT7A7xwAbxqDBrCGzfeQB0NxnJNTRQs35pJA4+tbY='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "default-src 'self'; script-src 'self' 'sha256-91+l1OT8cQ9fLSdin51VwyQonLlMAcdrl/AsI9Ta/hw='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
 };
 const types: Record<string, RegExp> = {
   js: /^(?:application|text)\/javascript(?:;|$)/i,
@@ -26,13 +26,17 @@ export default {
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
 
     // 首页仅含静态应用外壳，按两个提交分别缓存。回源永远不携带身份、场景、查询参数。
-    const home = pathname === '/';
+    const home =
+      /^\/(?:(?:cart|orders|2fa|help|docs|agent|admin|setup|account)|(?:item|account|legal)\/[\w-]+|(?:oauth|sso)\/callback)?\/?$/.test(
+        pathname
+      );
+    const resource = home ? '/' : pathname;
     const extension = /^\/assets\/[\w.-]+-[\w-]{8,}\.(js|css|woff2)$/.exec(pathname)?.[1];
     const cache = (caches as CacheStorage & { default: Cache }).default;
     const key =
       request.method === 'GET' && (extension || home)
         ? new Request(
-            origin + pathname + (home ? '?build=' + env.DEMO_BUILD + '&source=' + env.DEMO_REVISION : '')
+            origin + resource + (home ? '?build=' + env.DEMO_BUILD + '&source=' + env.DEMO_REVISION : '')
           )
         : undefined;
     if (key) {
@@ -47,7 +51,7 @@ export default {
     let upstream: Response;
     try {
       upstream = await env.ORIGIN.fetch(
-        new Request(upstreamHost(env.ORIGIN_ALIAS) + pathname, {
+        new Request(upstreamHost(env.ORIGIN_ALIAS) + resource, {
           method: request.method,
           redirect: 'manual',
         })

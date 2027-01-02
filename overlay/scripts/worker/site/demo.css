@@ -56,6 +56,13 @@
   cursor: default;
 }
 
+/* 避开顶部身份切换入口。保留气泡悬停暂停、关闭和操作按钮。 */
+body:has(#acct-main-content details.demo-banner) .acct-toasts {
+  top: auto;
+  bottom: min(6rem, 18dvh);
+  max-height: 50dvh;
+}
+
 .demo-roles {
   display: flex;
   flex-wrap: wrap;
