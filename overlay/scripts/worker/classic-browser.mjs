@@ -565,13 +565,21 @@ export async function classicBrowser(origin) {
             let reference;
             const times = [];
             for (let repeat = 0; repeat < 3; repeat++) {
+              // 弹窗圆角露出页面背景。固定底页滚动位置，等待实际过渡结束后再比较。
+              await button.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
               const start = performance.now();
               await button.click();
               await expect(confirmAction).toBeVisible();
               times.push(Math.round(performance.now() - start));
               await page.mouse.move(0, 0);
-              await page.evaluate(() => document.fonts.ready.then(() => true));
-              const image = await box.screenshot({ animations: 'disabled', caret: 'hide' });
+              await box.evaluate(async (el) => {
+                await document.fonts.ready;
+                await Promise.allSettled(
+                  el.getAnimations({ subtree: true }).map((animation) => animation.finished)
+                );
+                await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+              });
+              const image = await box.screenshot({ caret: 'hide' });
               if (reference)
                 assert.ok(reference.equals(image), action + ' 确认框重复打开后画面变化 ' + width);
               reference = image;
